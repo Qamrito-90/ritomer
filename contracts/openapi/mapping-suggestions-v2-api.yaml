@@ -1,14 +1,14 @@
 openapi: 3.1.1
 info:
   title: Mapping Suggestions V2 API Contract
-  version: 0.2.0
+  version: 0.3.0
   license:
     name: Proprietary
     identifier: LicenseRef-Proprietary
   description: >
     REST contract for the local-only normalized Ritomer mapping-suggestion-v2 read-model.
     GET performs the existing offline simulation. The explicit session-protected POST in local M2
-    sends a single synthetic account through the SDK to a loopback simulator when enabled.
+    uses a server-side single-use trial for one synthetic account. Real EU transport requires separate authorization.
     The accountant controls the separate manual mapping operation.
 jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema
 servers:
@@ -19,7 +19,7 @@ paths:
   /api/closing-folders/{closingFolderId}/mappings/suggestions-v2/accounts/{accountCode}/generate:
     post:
       operationId: requestLocalMappingSuggestion
-      summary: Ask the loopback simulator about an eligible unmapped synthetic account
+      summary: Request one authorized trial on an eligible unmapped synthetic account
       security:
         - cookieSession: []
           csrfToken: []
@@ -29,7 +29,12 @@ paths:
         - { in: header, name: X-Tenant-Id, required: true, schema: { type: string, format: uuid } }
       responses:
         "200":
-          description: Single normalized suggestion, abstention, precondition, policy block or degradation
+          description: Single normalized v2 item. Both trial headers accompany a dispatched attempt with a receipt, including degraded outcomes. Locally blocked requests have neither header.
+          headers:
+            X-Ritomer-Inference-Source:
+              schema: { type: string, enum: [SIMULATOR, OPENAI_EU] }
+            X-Ritomer-Trial-Id:
+              schema: { type: string, format: uuid }
           content:
             application/json:
               schema: { $ref: "#/components/schemas/MappingSuggestionsV2ReadModel" }

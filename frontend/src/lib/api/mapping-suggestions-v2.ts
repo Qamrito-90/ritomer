@@ -243,16 +243,29 @@ export async function loadMappingSuggestionsV2ShellState(
 export async function requestLocalMappingSuggestion(folderId: string, tenant: ActiveTenant, fetcher: Fetcher = fetch) {
   const path = `/api/closing-folders/${encodeURIComponent(folderId)}/mappings/suggestions-v2/accounts/1000/generate`;
   try {
+    // Keep reading the body inside requestJson's deadline and its authenticated session guard.
+    let payload: unknown;
+    const fetchTrial: Fetcher = async (url, init) => {
+      const response = await fetcher(url, init);
+      if (response.ok) payload = await readJsonBody(response);
+      return response;
+    };
     const response = await requestJson(path, {
       method: "POST",
       headers: { "X-Tenant-Id": tenant.tenantId }
-    }, fetcher);
+    }, fetchTrial, 35_000);
     if (!response.ok) return null;
-    const result = parseMappingSuggestionsV2ReadModelPayload(await readJsonBody(response));
+    const result = parseMappingSuggestionsV2ReadModelPayload(payload);
     if (result?.closingFolderId !== folderId || result.items.length !== 1) return null;
     const item = result.items[0];
     if (item.scope === "ACCOUNT" && item.accountCode !== "1000") return null;
-    return item;
+    const source = response.headers.get("X-Ritomer-Inference-Source");
+    const trialId = response.headers.get("X-Ritomer-Trial-Id");
+    if (source === null && trialId === null && item.outcome !== "SUGGESTION" && item.outcome !== "ABSTENTION") {
+      return { item, provenance: null };
+    }
+    if ((source !== "SIMULATOR" && source !== "OPENAI_EU") || !trialId || !z.string().uuid().safeParse(trialId).success) return null;
+    return { item, provenance: { source, trialId } };
   } catch {
     return null;
   }
