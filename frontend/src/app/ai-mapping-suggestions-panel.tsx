@@ -21,9 +21,9 @@ import type {
   MappingSuggestionsV2ReadModel,
   MappingSuggestionsV2ShellState
 } from "../lib/api/mapping-suggestions-v2";
-import { loadMappingSuggestionsV2ShellState } from "../lib/api/mapping-suggestions-v2";
+import { loadMappingSuggestionsV2ShellState, requestLocalMappingSuggestion } from "../lib/api/mapping-suggestions-v2";
 import type { ActiveTenant } from "../lib/api/me";
-import { isMappingSuggestionsV2LocalSimulationEnabled } from "../lib/local-feature-flags";
+import { isMappingLocalInferenceEnabled, isMappingSuggestionsV2LocalSimulationEnabled } from "../lib/local-feature-flags";
 
 export type AiMappingSuggestionReviewTarget = {
   code: string;
@@ -122,11 +122,56 @@ type DecisionAttempt = {
 export function AiMappingSuggestionsPanel({
   ...props
 }: AiMappingSuggestionsPanelProps) {
+  if (isMappingLocalInferenceEnabled() && props.closingFolderId === "00480000-0000-4000-8000-000000000004") {
+    return <LocalInferencePanel key={`${props.activeTenant.tenantId}/${props.closingFolderId}/${props.suggestionsRefreshRequestId ?? 0}`} {...props} />;
+  }
   if (isMappingSuggestionsV2LocalSimulationEnabled()) {
     return <AiMappingSuggestionsV2Panel {...props} />;
   }
 
   return <AiMappingSuggestionsV1Panel {...props} />;
+}
+
+function LocalInferencePanel({
+  activeTenant, closingFolderId, selectableTargets = [], suggestionsRefreshRequestId = 0, onSuggestionsRefreshSettled
+}: AiMappingSuggestionsPanelProps) {
+  const requested = useRef(false);
+  const [pending, setPending] = useState(false);
+  const [item, setItem] = useState<MappingSuggestionV2 | null>();
+  const acknowledge = useRef(onSuggestionsRefreshSettled);
+  acknowledge.current = onSuggestionsRefreshSettled;
+  useEffect(() => {
+    if (suggestionsRefreshRequestId > 0) acknowledge.current?.(suggestionsRefreshRequestId, true);
+  }, [suggestionsRefreshRequestId]);
+
+  async function request() {
+    if (requested.current) return;
+    requested.current = true;
+    setPending(true);
+    setItem(await requestLocalMappingSuggestion(closingFolderId, activeTenant));
+    setPending(false);
+  }
+
+  const targets = new Map(selectableTargets.filter((target) => target.selectable).map((target) => [target.code, target]));
+  return (
+    <section className="grid gap-3 rounded-lg border p-4" aria-label="Suggestion du simulateur local">
+      <h4 className="text-lg font-semibold">Suggestion pour le compte 1000</h4>
+      <p className="text-sm text-muted-foreground">Source : simulateur local via le SDK OpenAI. Vous choisissez l’affectation.</p>
+      <Button type="button" disabled={pending || item !== undefined} onClick={() => void request()}>
+        {pending ? "Demande en cours…" : "Demander une suggestion"}
+      </Button>
+      <div aria-live="polite">
+        {item === undefined ? null : item === null ? <StateMessage text="Suggestion indisponible. L’affectation manuelle reste disponible." /> :
+          item.outcome === "TECHNICAL_DEGRADATION" ? <StateMessage text={
+            item.degradationCode === "TIMEOUT" ? "Délai dépassé. L’affectation manuelle reste disponible." :
+            item.degradationCode === "INVALID_MODEL_OUTPUT" ? "Réponse invalide. L’affectation manuelle reste disponible." :
+            "Simulateur indisponible. L’affectation manuelle reste disponible."
+          } /> :
+          item.scope === "ACCOUNT" ? <MappingSuggestionsV2AccountCard item={item} selectableTargetByCode={targets} /> :
+          <MappingSuggestionsV2GlobalMessage item={item} />}
+      </div>
+    </section>
+  );
 }
 
 function AiMappingSuggestionsV1Panel({

@@ -606,6 +606,10 @@ internal enum class DemoSeedLocalVariant(
   val datasetClassification: String? = null,
   val enforceExactActiveRoles: Boolean = false
 ) {
+  M2_BANK(
+    propertyValue = "m2-bank",
+    folderDataset = DemoSeedLocalDataset.m2BankFolder
+  ),
   MIXED_V2_042A2A5D(
     propertyValue = DEMO_SEED_VARIANT_042A2A5D_MIXED_V2,
     folderDataset = DemoSeedLocalDataset.variant042a2a5dMixedV2Folder
@@ -689,6 +693,22 @@ internal object DemoSeedLocalDataset {
   private val periodEnd = LocalDate.parse("2025-12-31")
   private const val importVersion: Int = 1
   private const val syntheticSourceFileName: String = "demo-synthetic-balance.csv"
+
+  val m2BankFolder = DemoSeedLocalFolderDataset(
+    closingFolderId = UUID.fromString("00480000-0000-4000-8000-000000000004"),
+    closingFolderName = "M2 — Banque locale (synthétique)",
+    closingFolderExternalRef = "M2-LOCAL-BANK",
+    periodStartOn = periodStart,
+    periodEndOn = periodEnd,
+    balanceImportId = UUID.fromString("00480000-0000-4000-8000-000000000005"),
+    balanceImportVersion = 1,
+    sourceFileName = "m2-local-bank-synthetic.csv",
+    balanceLines = listOf(
+      DemoBalanceLine(UUID.fromString("00480000-0000-4000-8000-000000000101"), 1,
+        "1000", "Local Bank CHF", BigDecimal.TEN, BigDecimal.ZERO)
+    ),
+    manualMappings = emptyList()
+  )
 
   val primaryFolder: DemoSeedLocalFolderDataset = DemoSeedLocalFolderDataset(
     closingFolderId = UUID.fromString("036a0000-0000-4000-8000-000000000004"),

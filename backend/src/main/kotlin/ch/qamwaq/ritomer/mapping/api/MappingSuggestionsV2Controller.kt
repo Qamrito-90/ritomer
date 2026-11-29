@@ -138,7 +138,7 @@ data class MappingSuggestionV2BatchDegradationResponse(
   val degradationCode: String
 ) : MappingSuggestionV2ItemResponse
 
-private fun MappingSuggestionsV2ReadModel.toResponse(): MappingSuggestionsV2ReadModelResponse =
+internal fun MappingSuggestionsV2ReadModel.toResponse(): MappingSuggestionsV2ReadModelResponse =
   MappingSuggestionsV2ReadModelResponse(
     schemaVersion = schemaVersion,
     closingFolderId = closingFolderId.toString(),

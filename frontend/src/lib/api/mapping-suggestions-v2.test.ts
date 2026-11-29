@@ -6,6 +6,7 @@ import {
   deriveMappingSuggestionV2UserMessage,
   getMappingSuggestionV2AllowedDecisionCodes,
   loadMappingSuggestionsV2ShellState,
+  requestLocalMappingSuggestion,
   parseMappingSuggestionV2Payload,
   parseMappingSuggestionsV2ReadModelPayload
 } from "./mapping-suggestions-v2";
@@ -69,6 +70,16 @@ function validReadModel(overrides: Record<string, unknown> = {}) {
 }
 
 describe("mapping suggestions v2 parser", () => {
+  it("requests one account by POST and verifies the returned dossier and account", async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(jsonResponse(200, validReadModel({items: [SUGGESTION]})))
+      .mockResolvedValueOnce(jsonResponse(200, validReadModel({items: [ABSTENTION]})));
+    expect(await requestLocalMappingSuggestion(CLOSING_FOLDER_ID, ACTIVE_TENANT, fetcher)).toEqual(SUGGESTION);
+    expect(fetcher.mock.calls[0][0]).toBe(`/api/closing-folders/${CLOSING_FOLDER_ID}/mappings/suggestions-v2/accounts/1000/generate`);
+    expect(fetcher.mock.calls[0][1].method).toBe("POST");
+    // This corpus abstention belongs to a different account.
+    expect(await requestLocalMappingSuggestion(CLOSING_FOLDER_ID, ACTIVE_TENANT, fetcher)).toBeNull();
+  });
+
   it("calls the exact local read-only v2 endpoint with Accept and X-Tenant-Id only", async () => {
     const readModel = validReadModel();
     const fetcher = vi.fn().mockResolvedValue(jsonResponse(200, readModel));

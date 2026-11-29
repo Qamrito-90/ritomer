@@ -281,6 +281,31 @@ function expectOutcomeSummaryCount(label: string, count: number) {
 }
 
 describe("AiMappingSuggestionsPanel", () => {
+  it.each(["suggestion", "abstention"] as const)("renders the local SDK %s after a single explicit request", async (outcome) => {
+    vi.stubEnv("DEV", true);
+    vi.stubEnv("VITE_RITOMER_MAPPING_LOCAL_INFERENCE", "true");
+    const folder = "00480000-0000-4000-8000-000000000004";
+    const item = outcome === "suggestion" ? READY_MAPPING_SUGGESTIONS_V2.items[0] : {
+      schemaVersion: "mapping-suggestion-v2", outcome: "ABSTENTION", scope: "ACCOUNT",
+      accountCode: "1000", accountLabel: "Local Bank CHF", evidenceCodes: ["ACCOUNT_LABEL"],
+      abstentionReasonCode: "INSUFFICIENT_EVIDENCE"
+    };
+    const fetcher = vi.fn().mockResolvedValue(jsonResponse(200, {
+      ...READY_MAPPING_SUGGESTIONS_V2, closingFolderId: folder, items: [item]
+    }));
+    vi.stubGlobal("fetch", fetcher);
+    render(<AiMappingSuggestionsPanel activeTenant={ACTIVE_TENANT} closingFolderId={folder} selectableTargets={SELECTABLE_TARGETS} />);
+    expect(fetcher).not.toHaveBeenCalled();
+    await userEvent.dblClick(screen.getByRole("button", {name: "Demander une suggestion"}));
+    const visibleResult = outcome === "suggestion"
+      ? "Proposition à vérifier"
+      : "Les preuves disponibles ne suffisent pas pour proposer une rubrique.";
+    expect(await screen.findByText(visibleResult)).toBeInTheDocument();
+    expect(screen.getAllByRole("listitem")).toHaveLength(outcome === "suggestion" ? 2 : 1);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("link", {name: "Affecter manuellement"})).toBeInTheDocument();
+  });
+
   beforeEach(() => {
     vi.stubGlobal("fetch", vi.fn());
   });

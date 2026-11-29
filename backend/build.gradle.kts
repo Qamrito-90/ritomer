@@ -336,6 +336,7 @@ extra["springModulithVersion"] = "1.4.8"
 
 dependencies {
   implementation(platform("com.google.cloud:libraries-bom:26.71.0"))
+  implementation("com.openai:openai-java:4.111.0")
   implementation("org.apache.commons:commons-csv:1.13.0")
   implementation("com.google.cloud:google-cloud-storage")
   implementation("org.springframework.boot:spring-boot-starter-actuator")
@@ -439,6 +440,11 @@ providers.environmentVariable(DB_RAIL_BUILD_ROOT_ENV).orNull
   ?.let { layout.buildDirectory.set(file(it)) }
 
 mainSourceSet.resources.srcDir("../contracts/reference")
+
+tasks.processResources {
+  from("../contracts/ai/mapping-provider-output-v1.schema.json") { into("ai") }
+  from("../prompts/mapping/mapping-suggestion-system-v1.md") { into("ai") }
+}
 
 // Inert M12 launch data. No JavaExec, SQL, runner credential or application initialization.
 tasks.named("testClasses") {
