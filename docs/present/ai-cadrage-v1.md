@@ -16,6 +16,7 @@ Il ne remplace ni la vision IA, ni le playbook IA, ni les contrats et garde-fous
 - La capacite livree expose des suggestions structurees de mapping, des preuves visibles et une decision humaine unitaire `ACCEPT`, `CORRECT` ou `REJECT`.
 - Le mapping manuel et le backend restent l'autorite metier : l'IA suggere, mais ne valide pas et n'applique jamais seule un mapping.
 - L'IA entre via le backend et des ports applicatifs stables, pas par des appels modele directs depuis le frontend.
+- Le [lot local 048](../../specs/active/048-m2-local-mapping-suggestion-v1.md) ajoute une demande explicite pour un compte synthétique, via le SDK Java OpenAI et un serveur simulé sur `127.0.0.1`. L'écran montre la provenance simulée. La dépense fournisseur est de 0 CHF.
 - Toute capacite IA metier du present ou du futur proche doit rester evidence-first, structured-output et human-in-the-loop.
 - Aucune ecriture directe en base par l'IA n'est autorisee.
 - Le produit doit continuer a fonctionner si l'IA est indisponible.
@@ -28,7 +29,7 @@ Il ne remplace ni la vision IA, ni le playbook IA, ni les contrats et garde-fous
 
 ## Trajectoire IA approuvee, non livree
 
-- M2 cible une provider gateway OpenAI-first avec abstraction provider des le premier runtime. Un spike borne comparera Spring AI et le SDK Java officiel derriere le meme port interne ; M0 ne choisit aucune dependance, aucun modele, aucun endpoint et n'active aucun appel reseau.
+- Pour la première tranche M2, la [revue du SDK](../../policies/dependency-security-review-m2.md) borne le choix au transport local simulé. La qualification future d'un fournisseur réel devra prouver son acceptation, ses contrôles de données, son usage et son coût.
 - M3 cible un seul agent borne avant toute orchestration multi-agentes : goal/run state, budgets, arret, registre d'outils interne type et versionne, outils read-only par defaut et confirmation humaine avant toute mutation. Le modele n'accede jamais directement a la base.
 - M4 cible le Mapping Assistant comme premier slice IA-native, en reutilisant les services deterministes de mapping et la revue humaine sans reprendre le rail 042.
 - MCP signifie `Model Context Protocol`. Il n'est ni un modele, ni un agent, ni un orchestrateur. Sa sequence cible est `INTERNAL_TOOL_REGISTRY -> MCP_CAPABILITY_CATALOG -> MCP_CLIENT_READ_ONLY -> AUTHORIZED_EXTERNAL_RESOURCES_AND_TOOLS -> MCP_SERVER_ONLY_IF_A_REAL_EXTERNAL_CLIENT_NEED_EXISTS`.
@@ -46,7 +47,7 @@ Il ne remplace ni la vision IA, ni le playbook IA, ni les contrats et garde-fous
 - requirement GraphQL pour activer l'IA
 - service IA dedie obligatoire dans la V1 courante
 - redaction IA runtime d'une annexe
-- provider IA reel, modele reel, SDK provider, prompt runtime actif, cout provider ou appel reseau IA dans le present
+- activation d'un service IA externe, traitement par un modèle réel, coût facturé ou transfert de données au fournisseur
 - agent runtime, runtime MCP, second provider actif ou orchestration multi-agentes dans le present
 - decision automatique ou approbation par IA d'un acte comptable, reglementaire ou financier
 

@@ -72,9 +72,11 @@ import org.springframework.test.util.ReflectionTestUtils
 class DemoSeedLocalSourceGuardTest {
   @Test
   fun m1dBusinessContractsKeepSessionAndBearerAlternativesAndConditionalCsrf() {
+    val offlinePath = "/api/closing-folders/{closingFolderId}/mappings/suggestions-v2"
+    val generationId = "requestLocalMappingSuggestion"
     val expectedUnsafe = linkedMapOf(
       "mapping-suggestions" to setOf("recordMappingSuggestionDecision"),
-      "mapping-suggestions-v2" to emptySet(),
+      "mapping-suggestions-v2" to setOf(generationId),
       "closing-folders" to setOf("createClosingFolder", "patchClosingFolder", "archiveClosingFolder"),
       "import-balance" to setOf("createBalanceImport"),
       "manual-mapping" to setOf("upsertManualMapping", "deleteManualMapping"),
@@ -108,7 +110,11 @@ class DemoSeedLocalSourceGuardTest {
       assertThat(bearer["scheme"]).isEqualTo("bearer")
       val foundUnsafe = linkedSetOf<String>()
       val paths = document["paths"] as Map<*, *>
-      paths.forEach { (_, rawPath) ->
+      if (contract == "mapping-suggestions-v2") {
+        val offline = paths[offlinePath] as Map<*, *>
+        assertThat((offline["get"] as Map<*, *>)["operationId"]).isEqualTo("getMappingSuggestionsV2Offline")
+      }
+      paths.forEach { (path, rawPath) ->
         (rawPath as Map<*, *>).forEach { (method, rawOperation) ->
           assertThat(method).isIn("get", "post", "put", "patch", "delete")
           val operation = rawOperation as Map<*, *>
@@ -120,9 +126,13 @@ class DemoSeedLocalSourceGuardTest {
           val expectedCookie = linkedMapOf("cookieSession" to emptyList<String>()).apply {
             if (unsafe) put("csrfToken", emptyList())
           }
-          assertThat(operation["security"]).isEqualTo(
-            listOf(expectedCookie, mapOf("bearerAuth" to emptyList<String>()))
-          )
+          if (contract == "mapping-suggestions-v2" && operation["operationId"] == generationId) {
+            assertThat(path).isEqualTo("$offlinePath/accounts/{accountCode}/generate")
+            assertThat(method).isEqualTo("post")
+            assertThat(operation["security"]).isEqualTo(listOf(expectedCookie))
+          } else {
+            assertThat(operation["security"]).isEqualTo(listOf(expectedCookie, mapOf("bearerAuth" to emptyList<String>())))
+          }
           val responses = operation["responses"] as Map<*, *>
           assertThat(responses.keys.map { it.toString() }).contains("400", "401", "403")
           if (operation["operationId"] !in setOf("createClosingFolder", "listClosingFolders")) {
@@ -140,7 +150,7 @@ class DemoSeedLocalSourceGuardTest {
       }
       assertThat(foundUnsafe).isEqualTo(unsafeIds)
     }
-    assertThat(unsafeCount).isEqualTo(12)
+    assertThat(unsafeCount).isEqualTo(13)
     val legacy = yaml.load<Map<String, Any>>(Path.of("../contracts/openapi/closing-api.yaml").readText())
     assertThat(legacy["info"].toString()).contains("Legacy", "superseded")
   }

@@ -863,6 +863,7 @@ describe("router manual mapping", () => {
   it("uses the local v2 simulation in the route without calling v1 or preselecting manual mapping", async () => {
     const fetchMock = vi.mocked(global.fetch);
     vi.stubEnv("DEV", true);
+    vi.stubEnv("VITE_RITOMER_MAPPING_LOCAL_INFERENCE", "true");
     vi.stubEnv("VITE_RITOMER_MAPPING_SUGGESTIONS_V2_LOCAL_SIMULATION", "true");
     primeNominalRoute(fetchMock, {
       extras: [() => jsonResponse(200, READY_MAPPING_SUGGESTIONS_V2)]
@@ -888,6 +889,8 @@ describe("router manual mapping", () => {
 
     const paths = getRequestPaths(fetchMock);
     expect(paths.filter((path) => path.endsWith("/mappings/suggestions-v2"))).toHaveLength(1);
+    expect(paths.some((path) => path.endsWith("/generate"))).toBe(false);
+    expect(screen.queryByRole("button", { name: "Demander une suggestion" })).not.toBeInTheDocument();
     expect(paths.filter((path) => path.endsWith("/mappings/suggestions"))).toHaveLength(0);
     expect(paths.some((path) => path.includes("/decision"))).toBe(false);
     expect(paths.some((path) => path.includes("/ai"))).toBe(false);

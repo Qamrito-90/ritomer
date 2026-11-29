@@ -15,9 +15,9 @@ NEXT_MILESTONE=M2_AI_RUNTIME_CORE
 CRITICAL_PATH=M0_TO_M5
 FIRST_AI_NATIVE_VERTICAL_SLICE=MAPPING_ASSISTANT_AGENT
 
-ACTIVE_SPEC=AUCUNE
-ACTIVE_SPEC_ID=AUCUN
-ACTIVE_SPEC_COUNT=0
+ACTIVE_SPEC=048-m2-local-mapping-suggestion-v1
+ACTIVE_SPEC_ID=048
+ACTIVE_SPEC_COUNT=1
 SPEC_046=DONE
 SPEC_047=DONE
 M1_1A_SCOPE=BACKEND_AUTH_TENANT_FOUNDATION_WITH_CORRECTIVE_M8
@@ -34,6 +34,8 @@ M1_1D_DELIVERED=YES
 
 M0 a synchronisé les documents vivants et borné le checker 042 à ses responsabilités historiques. 046 a livré la fondation locale M1.1. La spécification [047](../../specs/done/047-shared-oidc-session-v1.md) est terminée. La PR #130 a livré le socle OIDC/JDBC et la [PR #131](https://github.com/Qamrito-90/ritomer/pull/131) a intégré le complément qualifié par B39 en non-production, après vérification du repos et de l’arrêt. M1 est terminé dans la portée définie ci-dessous.
 
+La [spec 048](../../specs/active/048-m2-local-mapping-suggestion-v1.md) ouvre le lot local M2 avec fournisseur simulé sur boucle locale.
+
 Les états de review, delivery, merge, décision owner et autorisation vivent uniquement dans les Evidence Packs, la pull request et les records spécialisés.
 
 ## Bilan de M1
@@ -48,7 +50,7 @@ Les [tests du routeur](../../frontend/src/app/router.test.tsx) couvrent la navig
 | Aucune appartenance active | À la connexion Google, le retour `/?login=failed` affiche « La connexion a été refusée. Réessayez. ». Si le dernier accès est retiré en session, « Accès refusé » remplace le contexte protégé. | Le callback refuse l’admission. L’observateur de qualification peut émettre `ADMISSION_DENIED` dans sa fenêtre autorisée. Aucun audit métier pré-tenant. En session, `403 ACCESS_REVOKED` invalide la session. |
 | Session expirée | « Session expirée » et « Se reconnecter » apparaissent. Le tenant et les données protégées disparaissent. | Le serveur répond `401 SESSION_EXPIRED`. Les tests de session couvrent l’inactivité et la durée absolue. Le refus avant autorisation du tenant ne crée aucun audit métier. |
 
-Les [règles d’autorité et d’audit de 046](../../specs/done/046-authenticated-session-foundation-v1.md) et le [contrat de session](../../contracts/openapi/auth-session-api.yaml) restent applicables. Le [test de sélection de tenant](../../backend/src/test/kotlin/ch/qamwaq/ritomer/BackendApplicationSmokeTest.kt) vérifie l’absence d’audit sur le refus. Les [tests Spring de session partagée](../../backend/src/test/kotlin/ch/qamwaq/ritomer/identity/api/SharedOidcSessionSecurityTest.kt) et les [tests d’admission](../../backend/src/test/kotlin/ch/qamwaq/ritomer/identity/application/OidcSessionAuthenticationServiceTest.kt) couvrent les statuts de session et la relecture des droits. L’audit métier de sélection d’entreprise intervient après validation explicite de l’appartenance. M2 porte sur le socle d’exécution IA et reste à cadrer.
+Les [règles d’autorité et d’audit de 046](../../specs/done/046-authenticated-session-foundation-v1.md) et le [contrat de session](../../contracts/openapi/auth-session-api.yaml) restent applicables. Le [test de sélection de tenant](../../backend/src/test/kotlin/ch/qamwaq/ritomer/BackendApplicationSmokeTest.kt) vérifie l’absence d’audit sur le refus. Les [tests Spring de session partagée](../../backend/src/test/kotlin/ch/qamwaq/ritomer/identity/api/SharedOidcSessionSecurityTest.kt) et les [tests d’admission](../../backend/src/test/kotlin/ch/qamwaq/ritomer/identity/application/OidcSessionAuthenticationServiceTest.kt) couvrent les statuts de session et la relecture des droits. L’audit métier de sélection d’entreprise intervient après validation explicite de l’appartenance. La première tranche du socle d’exécution IA est bornée par la spec 048.
 
 ## Outcome M1.1 local accompli — fondation de session
 
@@ -95,7 +97,7 @@ HUMAN_CONFIRMATION_BEFORE_MUTATION=YES
 DIRECT_MODEL_DATABASE_ACCESS=NO
 ```
 
-M2 comparera Spring AI et le SDK Java officiel derrière le même port interne ; aucun framework, SDK, modèle ou provider n'est choisi par M0. M3 introduira un registre d'outils typé et MCP-adaptable, sans runtime MCP.
+048 retient le SDK Java officiel derrière un port interne pour le simulateur local. La qualification du service OpenAI réel appartient à une étape ultérieure. M3 introduira un registre d'outils typé et MCP-adaptable, sans runtime MCP.
 
 ### Model Context Protocol
 

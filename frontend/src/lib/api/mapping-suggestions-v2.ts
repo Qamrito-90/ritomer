@@ -239,6 +239,25 @@ export async function loadMappingSuggestionsV2ShellState(
   }
 }
 
+/** Explicit user action on the one synthetic account in the M2 local dossier. */
+export async function requestLocalMappingSuggestion(folderId: string, tenant: ActiveTenant, fetcher: Fetcher = fetch) {
+  const path = `/api/closing-folders/${encodeURIComponent(folderId)}/mappings/suggestions-v2/accounts/1000/generate`;
+  try {
+    const response = await requestJson(path, {
+      method: "POST",
+      headers: { "X-Tenant-Id": tenant.tenantId }
+    }, fetcher);
+    if (!response.ok) return null;
+    const result = parseMappingSuggestionsV2ReadModelPayload(await readJsonBody(response));
+    if (result?.closingFolderId !== folderId || result.items.length !== 1) return null;
+    const item = result.items[0];
+    if (item.scope === "ACCOUNT" && item.accountCode !== "1000") return null;
+    return item;
+  } catch {
+    return null;
+  }
+}
+
 export function getMappingSuggestionV2AllowedDecisionCodes(
   item: MappingSuggestionV2
 ): MappingSuggestionV2DecisionCode[] {

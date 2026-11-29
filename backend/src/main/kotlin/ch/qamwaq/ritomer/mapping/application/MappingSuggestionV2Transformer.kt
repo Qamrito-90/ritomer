@@ -303,6 +303,27 @@ private fun requireInvalidReasonCodes(invalidReasonCodes: List<MappingSuggestion
 }
 
 object MappingSuggestionV2Transformer {
+  fun suggestion(
+    folderId: UUID,
+    importVersion: Int,
+    taxonomyVersion: Int,
+    taxonomyHash: String,
+    accountCode: String,
+    accountLabel: String,
+    target: String,
+    evidence: List<MappingSuggestionV2EvidenceCode> = listOf(
+      MappingSuggestionV2EvidenceCode.ACCOUNT_LABEL, MappingSuggestionV2EvidenceCode.TARGET_TAXONOMY
+    ),
+    explanation: MappingSuggestionV2ExplanationCode = MappingSuggestionV2ExplanationCode.TARGET_SUPPORTED_BY_CANDIDATE_EVIDENCE
+  ): MappingSuggestionV2Suggestion {
+    val fingerprint = MappingSuggestionV2Fingerprints.calculate(
+      folderId, importVersion, taxonomyVersion, taxonomyHash, accountCode, target, evidence
+    )
+    return MappingSuggestionV2Suggestion(
+      accountCode, normalizeLocalAccountLabel(accountLabel), target, explanation, evidence, fingerprint
+    )
+  }
+
   fun policyBlock(
     code: MappingSuggestionV2PolicyBlockCode
   ): MappingSuggestionV2PolicyBlock =
@@ -340,12 +361,10 @@ object MappingSuggestionV2Transformer {
     requireTaxonomyHash(taxonomyHash)
 
     return when (result) {
-      is OfflineMappingEvalSuggestion -> result.toV2Suggestion(
-        closingFolderId,
-        normalizeLocalAccountLabel(localAccountLabel),
-        latestImportVersion,
-        taxonomyVersion,
-        taxonomyHash
+      is OfflineMappingEvalSuggestion -> suggestion(
+        closingFolderId, latestImportVersion, taxonomyVersion, taxonomyHash,
+        result.accountCode, localAccountLabel, result.suggestedTargetCode,
+        result.evidence.toV2EvidenceCodes(), result.explanationCode.toV2()
       )
       is OfflineMappingEvalAbstention -> MappingSuggestionV2Abstention(
         accountCode = result.accountCode,
@@ -370,35 +389,6 @@ object MappingSuggestionV2Transformer {
       )
       is OfflineMappingEvalProviderFailure -> result.failureCode.toV2TechnicalDegradation()
     }
-  }
-
-  private fun OfflineMappingEvalSuggestion.toV2Suggestion(
-    closingFolderId: UUID,
-    accountLabel: String,
-    latestImportVersion: Int,
-    taxonomyVersion: Int,
-    taxonomyHash: String
-  ): MappingSuggestionV2Suggestion {
-    val evidenceCodes = evidence.toV2EvidenceCodes()
-    val explanationCode = explanationCode.toV2()
-    val fingerprint = MappingSuggestionV2Fingerprints.calculate(
-      closingFolderId = closingFolderId,
-      latestImportVersion = latestImportVersion,
-      taxonomyVersion = taxonomyVersion,
-      taxonomyHash = taxonomyHash,
-      accountCode = accountCode,
-      targetCode = suggestedTargetCode,
-      evidenceCodes = evidenceCodes
-    )
-
-    return MappingSuggestionV2Suggestion(
-      accountCode = accountCode,
-      accountLabel = accountLabel,
-      targetCode = suggestedTargetCode,
-      explanationCode = explanationCode,
-      evidenceCodes = evidenceCodes,
-      suggestionFingerprint = fingerprint
-    )
   }
 
   private fun OfflineMappingEvalPreconditionBlock.toV2PreconditionBlock(

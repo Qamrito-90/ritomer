@@ -9,6 +9,10 @@ spring:
     password: ${SPRING_DATASOURCE_PASSWORD:ritomer}
 
 ritomer:
+  ai:
+    mapping-local-inference:
+      enabled: false
+      port: 18048
   security:
     jwt:
       hmac-secret: ""

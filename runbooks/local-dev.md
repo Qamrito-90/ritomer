@@ -1,5 +1,15 @@
 # Runbook local-dev
 
+## 048 — Suggestion locale sur le compte 1000
+
+La variante de seed `m2-bank` prépare un dossier synthétique avec une ligne libre `1000 — Local Bank CHF`. L'option de seed est explicite et utilise le même mécanisme local que les autres variantes. La preuve navigateur de 048 initialise ce même jeu dans les dépôts de test en mémoire.
+
+Avec la session locale M1, activer `ritomer.ai.mapping-local-inference.enabled=true` uniquement face à un simulateur de confiance, et indiquer son port dans `ritomer.ai.mapping-local-inference.port` (18048 par défaut). L'adresse IPv4 de boucle locale est fixée dans l'adaptateur. Dans Vite en développement, `VITE_RITOMER_MAPPING_LOCAL_INFERENCE=true` affiche **Demander une suggestion** dans le dossier M2. Le client utilise une sentinelle locale publique. Aucune clé de compte fournisseur n'est nécessaire.
+
+Ouvrir le dossier avec le rôle comptable, puis le tableau de mapping. La requête porte uniquement sur la ligne synthétique et les cibles publiques. Vérifier la proposition et ses deux preuves ou le motif d'abstention et sa preuve unique. Relire le compte encore libre, choisir soi-même une rubrique et utiliser **Affecter**. Le rechargement du dossier relit l'affectation.
+
+Un arrêt du simulateur, un délai dépassé ou une sortie invalide donnent un message local. Pour couper le transport, remettre le flag backend à `false` et relancer l'instance locale. Le mapping manuel reste accessible. Les compteurs Micrometer `ritomer.mapping.local.tokens` et le timer `ritomer.mapping.local.request` décrivent l'usage déclaré par le simulateur et le délai. La facture OpenAI du lot est nulle. Les preuves de parcours et les tests ciblés distinguent ces données des mesures d'une future exécution réelle.
+
 ## Candidat M1.2 — qualification locale M12
 
 La campagne `M12` est portée par `backend/scripts/m1-1b-postgresql-rail.ps1`,

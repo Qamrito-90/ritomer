@@ -51,6 +51,9 @@ class MappingSuggestionV2TransformerTest {
       .containsExactly(MappingSuggestionV2EvidenceCode.ACCOUNT_LABEL, MappingSuggestionV2EvidenceCode.TARGET_TAXONOMY)
     assertThat(suggestion.requiresHumanReview).isTrue()
     assertThat(suggestion.suggestionFingerprint).matches("^[0-9a-f]{64}$")
+    val sdkSuggestion = MappingSuggestionV2Transformer.suggestion(closingFolderId, 3, 2, taxonomyHash,
+      "1000", "  Local   Bank   CHF  ", suggestion.targetCode)
+    assertThat(sdkSuggestion).isEqualTo(suggestion)
     assertThat(publicFieldNames(suggestion))
       .doesNotContain(
         "confidence",

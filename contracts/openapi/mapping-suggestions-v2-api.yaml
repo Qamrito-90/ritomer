@@ -1,23 +1,45 @@
 openapi: 3.1.1
 info:
   title: Mapping Suggestions V2 API Contract
-  version: 0.1.0
+  version: 0.2.0
   license:
     name: Proprietary
     identifier: LicenseRef-Proprietary
   description: >
     REST contract for the local-only normalized Ritomer mapping-suggestion-v2 read-model.
-    The exposed runtime is restricted to the Spring profile `local`, requires
-    `ritomer.ai.mapping-suggestions-v2.offline.enabled=true`, is disabled by default, and is limited
-    to the synthetic demo allowlist. This contract does not approve or activate an external AI
-    provider, real model invocation, network call, runtime prompt, auto-apply flow, bulk flow,
-    decision endpoint, production endpoint or frontend switch.
+    GET performs the existing offline simulation. The explicit session-protected POST in local M2
+    sends a single synthetic account through the SDK to a loopback simulator when enabled.
+    The accountant controls the separate manual mapping operation.
 jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema
 servers:
   - url: /
     description: Deployment-relative API server
 x-ritomer-runtime-status: LOCAL_ONLY_DEFAULT_OFF_SYNTHETIC_DEMO
 paths:
+  /api/closing-folders/{closingFolderId}/mappings/suggestions-v2/accounts/{accountCode}/generate:
+    post:
+      operationId: requestLocalMappingSuggestion
+      summary: Ask the loopback simulator about an eligible unmapped synthetic account
+      security:
+        - cookieSession: []
+          csrfToken: []
+      parameters:
+        - { in: path, name: closingFolderId, required: true, schema: { type: string, format: uuid } }
+        - { in: path, name: accountCode, required: true, schema: { type: string } }
+        - { in: header, name: X-Tenant-Id, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Single normalized suggestion, abstention, precondition, policy block or degradation
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MappingSuggestionsV2ReadModel" }
+        "400":
+          description: The local request boundary can return INVALID_TENANT_HEADER, AMBIGUOUS_CREDENTIALS for a cookie plus bearer, or REQUEST_REJECTED.
+        "401":
+          description: Authentication required, including AUTHENTICATION_REQUIRED and SESSION_EXPIRED.
+        "403":
+          description: Session, tenant or role denied (ACCESS_DENIED or ACCESS_REVOKED), or invalid CSRF token (CSRF_REJECTED).
+        "404": { description: Folder not visible or local session capability unavailable }
   /api/closing-folders/{closingFolderId}/mappings/suggestions-v2:
     get:
       operationId: getMappingSuggestionsV2Offline
@@ -28,8 +50,8 @@ paths:
       description: >
         Tenant-scoped read-only endpoint for the local synthetic demo runtime only. The endpoint is
         registered only when the backend runs with Spring profile `local` and
-        `ritomer.ai.mapping-suggestions-v2.offline.enabled=true`; otherwise no v2 controller/service
-        is exposed. It uses the offline engine 042a2a3 and a deterministic local demo adapter, never
+        `ritomer.ai.mapping-suggestions-v2.offline.enabled=true`. These conditions apply to the offline GET.
+        It uses the offline engine 042a2a3 and a deterministic local demo adapter, never
         a real provider, provider SDK, provider network call, secret, `.env` value or browser call.
         It never creates manual mappings, suggestion decisions, audit decision events, workpapers,
         documents or any other business state. Request authorization, tenant resolution and
