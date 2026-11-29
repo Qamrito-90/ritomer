@@ -15,11 +15,12 @@ NEXT_MILESTONE=M2_AI_RUNTIME_CORE
 CRITICAL_PATH=M0_TO_M5
 FIRST_AI_NATIVE_VERTICAL_SLICE=MAPPING_ASSISTANT_AGENT
 
-ACTIVE_SPEC=048-m2-local-mapping-suggestion-v1
-ACTIVE_SPEC_ID=048
+ACTIVE_SPEC=049-m2-openai-single-call-v1
+ACTIVE_SPEC_ID=049
 ACTIVE_SPEC_COUNT=1
 SPEC_046=DONE
 SPEC_047=DONE
+SPEC_048=DONE_LOCAL_SIMULATOR
 M1_1A_SCOPE=BACKEND_AUTH_TENANT_FOUNDATION_WITH_CORRECTIVE_M8
 M1_1A_IMPLEMENTED=YES
 M1_1_FINAL_OUTCOME_DELIVERED=YES
@@ -34,7 +35,7 @@ M1_1D_DELIVERED=YES
 
 M0 a synchronisé les documents vivants et borné le checker 042 à ses responsabilités historiques. 046 a livré la fondation locale M1.1. La spécification [047](../../specs/done/047-shared-oidc-session-v1.md) est terminée. La PR #130 a livré le socle OIDC/JDBC et la [PR #131](https://github.com/Qamrito-90/ritomer/pull/131) a intégré le complément qualifié par B39 en non-production, après vérification du repos et de l’arrêt. M1 est terminé dans la portée définie ci-dessous.
 
-La [spec 048](../../specs/active/048-m2-local-mapping-suggestion-v1.md) ouvre le lot local M2 avec fournisseur simulé sur boucle locale.
+La [spec 048](../../specs/done/048-m2-local-mapping-suggestion-v1.md) est livrée sur simulateur local (PR nº 134). La [spec 049](../../specs/active/049-m2-openai-single-call-v1.md) prépare un unique appel sur le même dossier et le qualifie localement.
 
 Les états de review, delivery, merge, décision owner et autorisation vivent uniquement dans les Evidence Packs, la pull request et les records spécialisés.
 

@@ -123,14 +123,18 @@ class MappingSuggestionInferenceDisabledTest : LocalInferenceApiFixture() {
 class MappingSuggestionInferenceApiTest : LocalInferenceApiFixture() {
   companion object {
     private val simulator = LocalMappingSimulator()
+    private val state = java.nio.file.Files.createTempDirectory("m2-049-api-")
     @JvmStatic @DynamicPropertySource fun properties(registry: DynamicPropertyRegistry) {
       registry.add("ritomer.ai.mapping-local-inference.enabled") { "true" }
+      registry.add("ritomer.ai.mapping-local-inference.state-directory") { state.toString() }
+      registry.add("ritomer.ai.mapping-local-inference.real-enabled") { "false" }
       registry.add("ritomer.ai.mapping-local-inference.port") { simulator.port }
     }
     @JvmStatic @AfterAll fun stopSimulator() = simulator.close()
   }
 
   @Test fun `session csrf tenant folder role and provenance are checked before generation`() {
+    val id = ch.qamwaq.ritomer.ai.infrastructure.openai.armSimulatedTrial(state)
     val before = simulator.requests.size
     val (session, token) = login()
     fun request(url: String, requestedTenant: UUID, csrf: String?) =
@@ -164,6 +168,7 @@ class MappingSuggestionInferenceApiTest : LocalInferenceApiFixture() {
     identity.replaceRoles(DemoSeedLocalDataset.accountantActor.userId, tenant, TenantRole.REVIEWER)
     assertThat(request(api, tenant, token).status).isEqualTo(403)
     assertThat(simulator.requests).hasSize(before)
+    assertThat(state.resolve("$id.spent")).doesNotExist()
     assertThat(mappings.mappings(tenant, folder)).isEmpty()
   }
 
@@ -176,11 +181,14 @@ class MappingSuggestionInferenceApiTest : LocalInferenceApiFixture() {
       mappings.reset()
       simulator.scenario = scenario
       val before = simulator.requests.size
+      val id = ch.qamwaq.ritomer.ai.infrastructure.openai.armSimulatedTrial(state)
       val response = perform(post(api))
+      assertThat(response.getHeader("X-Ritomer-Inference-Source")).isEqualTo("SIMULATOR")
+      assertThat(response.getHeader("X-Ritomer-Trial-Id")).isEqualTo(id.toString())
       assertThat(response.status).isEqualTo(200)
       val item = mapper.readTree(response.contentAsString).at("/items/0")
       if (scenario == "suggestion") {
-        assertThat(item.path("targetCode").textValue()).isEqualTo(LocalMappingSimulator.TARGET)
+        assertThat(item.path("targetCode").textValue()).isEqualTo("BS.ASSET.CASH_AND_EQUIVALENTS")
         assertThat(item.path("evidenceCodes").map { it.textValue() }).containsExactly("ACCOUNT_LABEL", "TARGET_TAXONOMY")
       } else {
         assertThat(item.path("abstentionReasonCode").textValue()).isEqualTo("INSUFFICIENT_EVIDENCE")

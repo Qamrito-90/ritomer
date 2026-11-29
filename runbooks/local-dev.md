@@ -1,6 +1,18 @@
 # Runbook local-dev
 
-## 048 — Suggestion locale sur le compte 1000
+## 049 — Essai à usage unique
+
+Reprendre la session locale M1, le seed `m2-bank`, le POST et le panneau du lot 048. La carte affiche la source et l’identifiant opaque renvoyés par le backend. Le double clic reste bloqué côté écran. Le serveur n’appelle le SDK que pour le compte libre prévu, après les contrôles d’accès et de provenance.
+
+Dans la configuration locale, `ritomer.ai.mapping-local-inference.enabled` et `real-enabled` sont désactivés par défaut. Pour le simulateur, fournir le port de boucle locale et `state-directory` absolu, dédié au serveur, persistant et privé. L’opérateur dépose `authorization.json` dans ce répertoire. Le fichier associe un UUID `trialId`, une `source` (SIMULATOR ou OPENAI_EU), `expiresAt` UTC (48 h au plus), `tariffDate`, `exchangeDate`, `inputTokenCeiling` entier, et les décimaux positifs sous forme de chaînes `inputUsdPerMillion`, `outputUsdPerMillion`, `chfPerUsd`, `maxChf` (au plus 0.10). Pour OPENAI_EU, `requestSha256` doit correspondre aux octets complets du corps SDK validé sur simulateur. Dans tout mode, une borne absente ou excessive ferme la demande. L’accès en écriture au répertoire appartient à l’opérateur et au backend ; le navigateur ne fournit aucun paramètre d’autorisation.
+
+Le backend crée exclusivement `<UUID>.spent` avant l’émission. Conserver ce répertoire et ses marqueurs au redémarrage. Ne jamais effacer un marqueur pour recommencer, changer son emplacement ou émettre une nouvelle autorisation pour corriger une erreur de transport. Le reçu expurgé `<UUID>.receipt.json` contient les empreintes, la provenance, le modèle vérifié, les jetons renvoyés, le temps mesuré et le coût estimé. UNKNOWN indique que le montant n’a pas pu être établi. Aucune relance ni redirection. L’essai se coupe en désactivant le flag et en arrêtant l’instance. L’affectation manuelle reste disponible. Aucun changement au délai du GET historique.
+
+La future destination est fixée à `https://eu.api.openai.com/v1/chat/completions`. Seul le processus backend d’une exécution séparément autorisée recevrait `RITOMER_OPENAI_TRIAL_KEY`. Le mandat 049 ne lit, n’installe et ne teste aucune clé réelle. Revoir les conditions du projet, le tarif et le plafond admissible avant toute activation. [Conditions du projet et décision](../policies/ai-provider-readiness-record-049.md)
+
+Les mesures de 049 sont le compteur Micrometer `ritomer.mapping.trial.tokens` par source et direction et le timer `ritomer.mapping.trial.request` par source et résultat. Les reçus individuels restent dans le répertoire privé.
+
+## Historique du lot 048 — Suggestion locale sur le compte 1000
 
 La variante de seed `m2-bank` prépare un dossier synthétique avec une ligne libre `1000 — Local Bank CHF`. L'option de seed est explicite et utilise le même mécanisme local que les autres variantes. La preuve navigateur de 048 initialise ce même jeu dans les dépôts de test en mémoire.
 

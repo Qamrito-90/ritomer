@@ -1,33 +1,30 @@
 package ch.qamwaq.ritomer.ai.infrastructure.openai
 
 import ch.qamwaq.ritomer.ai.access.AbstentionReason
+import ch.qamwaq.ritomer.ai.access.MappingInferenceAttempt
 import ch.qamwaq.ritomer.ai.access.MappingInferenceInput
 import ch.qamwaq.ritomer.ai.access.MappingInferenceResult
+import ch.qamwaq.ritomer.ai.access.MappingInferenceSource
 import ch.qamwaq.ritomer.ai.access.MappingSuggestionInferenceAccess
-import com.fasterxml.jackson.core.JsonFactory
 import com.fasterxml.jackson.core.JsonProcessingException
-import com.fasterxml.jackson.core.StreamReadFeature
-import com.fasterxml.jackson.databind.DeserializationFeature
-import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.databind.JsonNode
 import com.openai.client.okhttp.OpenAIOkHttpClient
 import com.openai.core.JsonValue
 import com.openai.core.LogLevel
 import com.openai.errors.OpenAIException
 import com.openai.errors.OpenAIInvalidDataException
 import com.openai.models.ResponseFormatJsonSchema
-import com.openai.models.chat.completions.ChatCompletion
 import com.openai.models.chat.completions.ChatCompletionCreateParams
 import io.micrometer.core.instrument.MeterRegistry
-import io.micrometer.core.instrument.Timer
-import jakarta.annotation.PreDestroy
 import java.io.IOException
 import java.io.InterruptedIOException
+import java.math.BigInteger
 import java.net.Proxy
-import java.security.MessageDigest
+import java.nio.file.Path
 import java.time.Duration
-import java.util.HexFormat
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody
+import okio.Buffer
 import okio.BufferedSink
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
@@ -39,17 +36,21 @@ private const val MODEL = "gpt-5.4-mini-2026-03-17"
 private const val PROMPT_SHA = "d6ef6813991873de71d0cda48459cf6f9351deaa9bd72c1f8702b00e54ebeaee"
 private const val SCHEMA_SHA = "2cab5e8a34889db7ad5b7a96c4326d38a2c090cf132a6c372367b8136d246cef"
 private const val MAX_RESPONSE_BYTES = 16_384L
-private class OversizedResponse : IOException()
+private const val MAX_OUTPUT_TOKENS = 256L
 
 @Component
 @Profile("local", "test")
 @ConditionalOnProperty(name = ["ritomer.security.session.enabled", "ritomer.ai.mapping-local-inference.enabled"], havingValue = "true")
 class OpenAiMappingSuggestionAdapter(
   @Value("\${ritomer.ai.mapping-local-inference.port:18048}") port: Int,
-  private val meters: MeterRegistry
+  private val meters: MeterRegistry,
+  @Value("\${ritomer.ai.mapping-local-inference.state-directory:}") stateDirectory: String,
+  @Value("\${ritomer.ai.mapping-local-inference.real-enabled:false}") realEnabled: Boolean
 ) : MappingSuggestionInferenceAccess {
-  private val mapper = ObjectMapper(JsonFactory.builder().enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION).build())
-    .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+  private val source = if (realEnabled) MappingInferenceSource.OPENAI_EU else MappingInferenceSource.SIMULATOR
+  private val trial = OpenAiMappingTrial(Path.of(stateDirectory), source)
+  private val endpoint = if (realEnabled) "https://eu.api.openai.com/v1" else "http://127.0.0.1:$port/v1"
+  private val mapper = trialJson
   private val prompt = pinnedText("mapping-suggestion-system-v1.md", PROMPT_SHA)
   private val format = run {
     val schema = ResponseFormatJsonSchema.JsonSchema.Schema.builder()
@@ -63,63 +64,151 @@ class OpenAiMappingSuggestionAdapter(
 
   init { require(port in 1..65535) { "A local simulator port is required." } }
 
-  private val transport = OkHttpClient.Builder()
-    .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).proxy(Proxy.NO_PROXY)
-    .addInterceptor { chain ->
-      val request = chain.request()
-      val body = requireNotNull(request.body)
-      // An HTTP 503 with Retry-After: 0 must not replay a generation POST.
-      val once = object : RequestBody() {
-        override fun contentType() = body.contentType()
-        override fun contentLength() = body.contentLength()
-        override fun writeTo(sink: BufferedSink) = body.writeTo(sink)
-        override fun isOneShot() = true
-      }
-      val response = chain.proceed(request.newBuilder().post(once).build())
-      try {
-        if (response.body?.source()?.request(MAX_RESPONSE_BYTES + 1) == true) throw OversizedResponse()
-        response
-      } catch (error: IOException) {
-        response.close()
-        throw error
-      }
-    }.build()
-  private val client = OpenAIOkHttpClient.builder().okHttpClient(transport)
-    .baseUrl("http://127.0.0.1:$port/v1").apiKey("local-simulator")
-    .maxRetries(0).timeout(Duration.ofSeconds(2)).logLevel(LogLevel.OFF).disableTelemetry(true).build()
+  private class Refused : IOException()
+  private class BadResponse : IOException()
+  private class UpstreamUnavailable : IOException()
 
-  @PreDestroy
-  fun close() = client.close()
+  private data class ReportedUsage(val input: BigInteger, val output: BigInteger) {
+    val total: BigInteger get() = input + output
 
-  override fun infer(input: MappingInferenceInput): MappingInferenceResult {
-    val sample = Timer.start(meters)
-    val params = ChatCompletionCreateParams.builder().model(MODEL).store(false).maxCompletionTokens(256)
+    fun estimatedChf(grant: OpenAiMappingTrial.Grant) =
+      input.toBigDecimal() * grant.cost(1, 0) + output.toBigDecimal() * grant.cost(0, 1)
+  }
+
+  private fun readUsage(node: JsonNode): ReportedUsage? {
+    fun count(name: String): BigInteger? = node.path(name).takeIf { it.isIntegralNumber }
+      ?.bigIntegerValue()?.takeIf { it.signum() >= 0 }
+    val input = count("prompt_tokens") ?: return null
+    val output = count("completion_tokens") ?: return null
+    return ReportedUsage(input, output).takeIf { it.total == count("total_tokens") }
+  }
+
+  override fun infer(input: MappingInferenceInput): MappingInferenceAttempt {
+    val unavailable = MappingInferenceAttempt(MappingInferenceResult.Unavailable)
+    val grant = trial.readGrant() ?: return unavailable
+    val params = ChatCompletionCreateParams.builder().model(MODEL).store(false).maxCompletionTokens(MAX_OUTPUT_TOKENS)
+      .serviceTier(ChatCompletionCreateParams.ServiceTier.DEFAULT)
       .addSystemMessage(prompt).addUserMessage(mapper.writeValueAsString(input)).responseFormat(format).build()
+    var wireHash: String? = null
+    var wireBytes = 0
+    var responseIdHash: String? = null
+    var httpStatus: Int? = null
+    var modelReportedHash: String? = null
+    var expectedModelVerified = false
+    var standardTariffVerified = false
+    var reportedUsage: ReportedUsage? = null
+    var inputCeilingExceeded: Boolean? = null
+    val transport = OkHttpClient.Builder().proxy(Proxy.NO_PROXY)
+      .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
+      .callTimeout(Duration.ofSeconds(30))
+      .addInterceptor { chain ->
+        val original = chain.request()
+        val serialized = original.body ?: throw Refused()
+        if (serialized.contentLength() !in 1L..65_536L) throw Refused()
+        val bytes = Buffer().use { buffer -> serialized.writeTo(buffer); buffer.readByteArray() }
+        val hash = digest(bytes)
+        if (original.method != "POST" || original.url.toString() != "$endpoint/chat/completions" ||
+          !grant.consume(bytes.size, hash)) throw Refused()
+        val outbound = original.newBuilder().header("X-Client-Request-Id", grant.id.toString())
+        if (source == MappingInferenceSource.OPENAI_EU) {
+          val key = System.getenv("RITOMER_OPENAI_TRIAL_KEY")?.takeIf { it.isNotBlank() } ?: throw Refused()
+          outbound.header("Authorization", "Bearer $key")
+        }
+        wireHash = hash
+        wireBytes = bytes.size
+        // One immutable body; a 503 / Retry-After: 0 cannot cause an HTTP follow-up.
+        val body = object : RequestBody() {
+          override fun contentType() = serialized.contentType()
+          override fun contentLength() = bytes.size.toLong()
+          override fun writeTo(sink: BufferedSink) { sink.write(bytes) }
+          override fun isOneShot() = true
+        }
+        val response = chain.proceed(outbound.post(body).build())
+        httpStatus = response.code
+        try {
+          if (response.code != 200) throw UpstreamUnavailable()
+          // OkHttp has already decoded transparent gzip. Reject any remaining encoding.
+          val encoding = response.header("Content-Encoding")
+          val decoded = response.body?.source() ?: throw BadResponse()
+          if ((encoding != null && !encoding.equals("identity", ignoreCase = true)) ||
+            decoded.request(MAX_RESPONSE_BYTES + 1)) throw BadResponse()
+          response
+        } catch (error: IOException) {
+          response.close()
+          throw error
+        }
+      }.build()
+    val started = System.nanoTime()
+    val client = OpenAIOkHttpClient.builder().okHttpClient(transport).baseUrl(endpoint).apiKey("local-simulator")
+      .maxRetries(0).timeout(Duration.ofSeconds(30)).logLevel(LogLevel.OFF).disableTelemetry(true).build()
     val result = try {
-      val reply = client.chat().completions().create(params)
-      reply.usage().ifPresent { usage ->
-        meters.counter("ritomer.mapping.local.tokens", "direction", "input").increment(usage.promptTokens().toDouble())
-        meters.counter("ritomer.mapping.local.tokens", "direction", "output").increment(usage.completionTokens().toDouble())
+      client.chat().completions().withRawResponse().create(params).use { raw ->
+        // A single bounded tree, with duplicate, trailing-token and depth checks for both envelopes.
+        val reply = mapper.readTree(raw.body()) ?: throw BadResponse()
+        val model = reply.path("model").textValue()?.takeIf { it.isNotBlank() }
+        modelReportedHash = model?.let { digest(it.toByteArray(Charsets.UTF_8)) }
+        expectedModelVerified = model == MODEL
+        val tier = reply.path("service_tier")
+        standardTariffVerified = expectedModelVerified && tier.textValue() == "default"
+        val usage = reply.path("usage")
+        val counts = readUsage(usage)
+        reportedUsage = counts
+        inputCeilingExceeded = counts?.let { it.input > grant.inputCeiling.toBigInteger() }
+        val id = reply.path("id").textValue()?.takeIf { it.isNotBlank() && it.length <= 256 } ?: throw BadResponse()
+        responseIdHash = digest(id.toByteArray(Charsets.UTF_8))
+        if (!expectedModelVerified || (!tier.isMissingNode && !standardTariffVerified) ||
+          (!usage.isMissingNode && !usage.isNull && counts == null) || inputCeilingExceeded == true ||
+          (counts != null && counts.output > MAX_OUTPUT_TOKENS.toBigInteger())) throw BadResponse()
+        val choices = reply.path("choices")
+        val choice = choices.path(0)
+        val message = choice.path("message")
+        if (!choices.isArray || choices.size() != 1 ||
+          choice.path("finish_reason").textValue() != "stop" || message.hasNonNull("refusal") ||
+          message.path("role").textValue() != "assistant") MappingInferenceResult.Invalid
+        else decode(message.path("content").textValue() ?: throw BadResponse(), input)
       }
-      val choice = reply.choices().singleOrNull()
-      if (reply.model() != MODEL || choice == null || choice.finishReason() != ChatCompletion.Choice.FinishReason.STOP ||
-        choice.message().refusal().isPresent) MappingInferenceResult.Invalid
-      else decode(choice.message().content().orElse(""), input)
-    } catch (_: JsonProcessingException) {
-      MappingInferenceResult.Invalid
-    } catch (_: OpenAIInvalidDataException) {
-      MappingInferenceResult.Invalid
-    } catch (error: OpenAIException) {
+    } catch (error: Exception) {
       val causes = generateSequence<Throwable>(error) { it.cause }.toList()
       when {
-        causes.any { it is OversizedResponse || it is JsonProcessingException } -> MappingInferenceResult.Invalid
         causes.any { it is InterruptedIOException } -> MappingInferenceResult.Timeout
-        else -> MappingInferenceResult.Unavailable
+        causes.any { it is BadResponse || it is JsonProcessingException || it is OpenAIInvalidDataException } -> MappingInferenceResult.Invalid
+        error is IOException || error is OpenAIException -> MappingInferenceResult.Unavailable
+        else -> throw error
       }
+    } finally {
+      client.close()
+      transport.connectionPool.evictAll()
+      transport.dispatcher.executorService.shutdown()
     }
-    sample.stop(meters.timer("ritomer.mapping.local.request", "result", result.javaClass.simpleName,
-      "model", MODEL, "schema", SCHEMA_SHA, "prompt", PROMPT_SHA))
-    return result
+    if (wireHash == null) return unavailable
+    val elapsed = Duration.ofNanos(System.nanoTime() - started)
+    val tags = arrayOf("source", source.name, "result", result.javaClass.simpleName)
+    meters.timer("ritomer.mapping.trial.request", *tags).record(elapsed)
+    val counts = reportedUsage
+    val usageCost = counts?.takeIf { standardTariffVerified }?.estimatedChf(grant)
+    if (counts != null) {
+      meters.counter("ritomer.mapping.trial.tokens", "source", source.name, "direction", "input").increment(counts.input.toDouble())
+      meters.counter("ritomer.mapping.trial.tokens", "source", source.name, "direction", "output").increment(counts.output.toDouble())
+    }
+    val receipt = mapOf("trialId" to grant.id.toString(), "source" to source.name, "result" to result.javaClass.simpleName,
+      "modelRequested" to MODEL, "modelReportedSha256" to modelReportedHash,
+      "modelVerified" to MODEL.takeIf { expectedModelVerified }, "expectedModelVerified" to expectedModelVerified,
+      "sdkVersion" to "4.111.0",
+      "prompt" to "mapping-suggestion-system-v1", "promptSha256" to PROMPT_SHA,
+      "schema" to "mapping-provider-output-v1", "schemaSha256" to SCHEMA_SHA, "requestSha256" to wireHash,
+      "requestBytes" to wireBytes, "httpStatus" to httpStatus, "responseIdSha256" to responseIdHash,
+      "inputTokens" to counts?.input, "outputTokens" to counts?.output, "totalTokens" to counts?.total,
+      "inputTokenCeiling" to grant.inputCeiling, "inputTokenCeilingExceeded" to inputCeilingExceeded,
+      "providerMs" to elapsed.toMillis(),
+      "estimatedChf" to usageCost, "costStatus" to if (usageCost == null) "UNKNOWN" else "ESTIMATED",
+      "costCeilingChf" to grant.cost(grant.inputCeiling, 256))
+    return try {
+      grant.saveReceipt(receipt)
+      MappingInferenceAttempt(result, source, grant.id)
+    } catch (_: IOException) {
+      // The reservation survives even when the receipt cannot be written.
+      unavailable
+    }
   }
 
   private fun decode(content: String, input: MappingInferenceInput): MappingInferenceResult {
@@ -150,7 +239,7 @@ class OpenAiMappingSuggestionAdapter(
 
   private fun pinnedText(name: String, sha: String): String {
     val text = ClassPathResource("ai/$name").inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }.replace("\r\n", "\n")
-    require(HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))) == sha) {
+    require(digest(text.toByteArray(Charsets.UTF_8)) == sha) {
       "Pinned local inference resource changed: $name"
     }
     return text

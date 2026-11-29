@@ -71,13 +71,44 @@ function validReadModel(overrides: Record<string, unknown> = {}) {
 
 describe("mapping suggestions v2 parser", () => {
   it("requests one account by POST and verifies the returned dossier and account", async () => {
-    const fetcher = vi.fn().mockResolvedValueOnce(jsonResponse(200, validReadModel({items: [SUGGESTION]})))
+    const trialId = "2998ca79-6713-456c-9faa-6a398b0cb68a";
+    const success = jsonResponse(200, validReadModel({items: [SUGGESTION]}));
+    success.headers.set("X-Ritomer-Inference-Source", "OPENAI_EU");
+    success.headers.set("X-Ritomer-Trial-Id", trialId);
+    const fetcher = vi.fn().mockResolvedValueOnce(success)
       .mockResolvedValueOnce(jsonResponse(200, validReadModel({items: [ABSTENTION]})));
-    expect(await requestLocalMappingSuggestion(CLOSING_FOLDER_ID, ACTIVE_TENANT, fetcher)).toEqual(SUGGESTION);
+    expect(await requestLocalMappingSuggestion(CLOSING_FOLDER_ID, ACTIVE_TENANT, fetcher)).toEqual({item: SUGGESTION, provenance: {source: "OPENAI_EU", trialId}});
     expect(fetcher.mock.calls[0][0]).toBe(`/api/closing-folders/${CLOSING_FOLDER_ID}/mappings/suggestions-v2/accounts/1000/generate`);
     expect(fetcher.mock.calls[0][1].method).toBe("POST");
     // This corpus abstention belongs to a different account.
     expect(await requestLocalMappingSuggestion(CLOSING_FOLDER_ID, ACTIVE_TENANT, fetcher)).toBeNull();
+  });
+
+  it("times out the generation POST at 35 seconds even if only its headers have arrived", async () => {
+    vi.useFakeTimers();
+    try {
+      const body = new ReadableStream<Uint8Array>();
+      const fetcher = vi.fn().mockResolvedValue(new Response(body, { status: 200 }));
+      const settled = vi.fn();
+      const response = requestLocalMappingSuggestion(CLOSING_FOLDER_ID, ACTIVE_TENANT, fetcher).then(settled);
+      await vi.advanceTimersByTimeAsync(34_999);
+      expect(settled).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      await response;
+      expect(settled).toHaveBeenCalledWith(null);
+      expect(fetcher).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("rejects a suggestion without trustworthy, paired trial headers", async () => {
+    for (const [source, id] of [["", ""], ["SIMULATOR", "bad"], ["UNKNOWN", "2998ca79-6713-456c-9faa-6a398b0cb68a"]]) {
+      const res = jsonResponse(200, validReadModel({items: [SUGGESTION]}));
+      if (source) res.headers.set("X-Ritomer-Inference-Source", source);
+      if (id) res.headers.set("X-Ritomer-Trial-Id", id);
+      expect(await requestLocalMappingSuggestion(CLOSING_FOLDER_ID, ACTIVE_TENANT, vi.fn().mockResolvedValue(res))).toBeNull();
+    }
   });
 
   it("calls the exact local read-only v2 endpoint with Accept and X-Tenant-Id only", async () => {

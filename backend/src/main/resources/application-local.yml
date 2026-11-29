@@ -13,6 +13,8 @@ ritomer:
     mapping-local-inference:
       enabled: false
       port: 18048
+      real-enabled: false
+      state-directory: ""
   security:
     jwt:
       hmac-secret: ""

@@ -1,5 +1,7 @@
 # 048 — Suggestion de mapping sur fournisseur simulé local
 
+Statut : livré sur simulateur local, PR nº 134. Squash `8ed51b73953d1a779f6e4de7679e356fa1abe6d1`. Cette clôture porte sur les cinq parcours synthétiques du lot.
+
 ## Résultat et critères
 
 Depuis le tableau de mapping d'un dossier fictif authentifié, un comptable demande une suggestion pour la ligne libre `1000 — Local Bank CHF`. Un clic déclenche un POST avec la session et le CSRF M1. Une seule requête du SDK doit parvenir au simulateur sur `127.0.0.1`, y compris lors d'un double clic. Ouvrir ou rafraîchir le dossier M2 n'envoie aucune demande de suggestion. Le parcours de simulation historique conserve son GET. Le serveur vérifie le tenant, le rôle, le dossier, la provenance synthétique et l'éligibilité de la ligne avant de préparer la requête.

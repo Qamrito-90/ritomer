@@ -21,6 +21,14 @@ enum class AbstentionReason {
   OUT_OF_SCOPE, CONFLICTING_SIGNALS, INSUFFICIENT_EVIDENCE, TAXONOMY_GAP, AMBIGUOUS_TARGET
 }
 
+enum class MappingInferenceSource { SIMULATOR, OPENAI_EU }
+
+data class MappingInferenceAttempt(
+  val result: MappingInferenceResult,
+  val source: MappingInferenceSource? = null,
+  val trialId: java.util.UUID? = null
+)
+
 fun interface MappingSuggestionInferenceAccess {
-  fun infer(input: MappingInferenceInput): MappingInferenceResult
+  fun infer(input: MappingInferenceInput): MappingInferenceAttempt
 }

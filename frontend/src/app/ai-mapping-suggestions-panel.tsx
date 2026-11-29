@@ -21,7 +21,7 @@ import type {
   MappingSuggestionsV2ReadModel,
   MappingSuggestionsV2ShellState
 } from "../lib/api/mapping-suggestions-v2";
-import { loadMappingSuggestionsV2ShellState, requestLocalMappingSuggestion } from "../lib/api/mapping-suggestions-v2";
+import { deriveMappingSuggestionV2UserMessage, loadMappingSuggestionsV2ShellState, requestLocalMappingSuggestion } from "../lib/api/mapping-suggestions-v2";
 import type { ActiveTenant } from "../lib/api/me";
 import { isMappingLocalInferenceEnabled, isMappingSuggestionsV2LocalSimulationEnabled } from "../lib/local-feature-flags";
 
@@ -137,7 +137,9 @@ function LocalInferencePanel({
 }: AiMappingSuggestionsPanelProps) {
   const requested = useRef(false);
   const [pending, setPending] = useState(false);
-  const [item, setItem] = useState<MappingSuggestionV2 | null>();
+  const [response, setResponse] = useState<Awaited<ReturnType<typeof requestLocalMappingSuggestion>>>();
+  const item = response === null ? null : response?.item;
+  const provenance = response?.provenance;
   const acknowledge = useRef(onSuggestionsRefreshSettled);
   acknowledge.current = onSuggestionsRefreshSettled;
   useEffect(() => {
@@ -148,15 +150,16 @@ function LocalInferencePanel({
     if (requested.current) return;
     requested.current = true;
     setPending(true);
-    setItem(await requestLocalMappingSuggestion(closingFolderId, activeTenant));
+    setResponse(await requestLocalMappingSuggestion(closingFolderId, activeTenant));
     setPending(false);
   }
 
   const targets = new Map(selectableTargets.filter((target) => target.selectable).map((target) => [target.code, target]));
   return (
-    <section className="grid gap-3 rounded-lg border p-4" aria-label="Suggestion du simulateur local">
+    <section className="grid gap-3 rounded-lg border p-4" aria-label="Suggestion pour le compte 1000" data-trial-id={provenance?.trialId}>
       <h4 className="text-lg font-semibold">Suggestion pour le compte 1000</h4>
-      <p className="text-sm text-muted-foreground">Source : simulateur local via le SDK OpenAI. Vous choisissez l’affectation.</p>
+      <p className="text-sm text-muted-foreground">Vous choisissez l’affectation.</p>
+      {provenance && <p>{item?.outcome === "SUGGESTION" || item?.outcome === "ABSTENTION" ? "Source :" : "Tentative vers"} {provenance.source === "SIMULATOR" ? "simulateur local" : "OpenAI Europe"} · Essai {provenance.trialId}</p>}
       <Button type="button" disabled={pending || item !== undefined} onClick={() => void request()}>
         {pending ? "Demande en cours…" : "Demander une suggestion"}
       </Button>
@@ -165,10 +168,11 @@ function LocalInferencePanel({
           item.outcome === "TECHNICAL_DEGRADATION" ? <StateMessage text={
             item.degradationCode === "TIMEOUT" ? "Délai dépassé. L’affectation manuelle reste disponible." :
             item.degradationCode === "INVALID_MODEL_OUTPUT" ? "Réponse invalide. L’affectation manuelle reste disponible." :
-            "Simulateur indisponible. L’affectation manuelle reste disponible."
+            "Suggestion indisponible. L’affectation manuelle reste disponible."
           } /> :
-          item.scope === "ACCOUNT" ? <MappingSuggestionsV2AccountCard item={item} selectableTargetByCode={targets} /> :
-          <MappingSuggestionsV2GlobalMessage item={item} />}
+          item.outcome === "SUGGESTION" || item.outcome === "ABSTENTION" ?
+            <MappingSuggestionsV2AccountCard item={item} selectableTargetByCode={targets} inference /> :
+            <><StateMessage text={deriveMappingSuggestionV2UserMessage(item)} /><ManualMappingLink /></>}
       </div>
     </section>
   );
@@ -607,8 +611,9 @@ function MappingSuggestionsV2GlobalMessage({
 
 function MappingSuggestionsV2AccountCard({
   item,
-  selectableTargetByCode
+  selectableTargetByCode, inference = false
 }: {
+  inference?: boolean;
   item: Extract<MappingSuggestionV2, { scope: "ACCOUNT" }>;
   selectableTargetByCode: Map<string, AiMappingSuggestionReviewTarget>;
 }) {
@@ -622,14 +627,15 @@ function MappingSuggestionsV2AccountCard({
           accountLabel={item.accountLabel}
           message="Rubrique cible indisponible localement. L’affectation manuelle reste disponible."
           outcome={item.outcome}
-          title="Simulation locale indisponible"
+          inference={inference}
+          title={inference ? "Suggestion indisponible" : "Simulation locale indisponible"}
         />
       );
     }
 
     return (
       <article
-        aria-label={`simulation locale compte ${item.accountCode}`}
+        aria-label={`${inference ? "Résultat" : "simulation locale"} compte ${item.accountCode}`}
         className="grid min-w-0 gap-4 overflow-hidden rounded-lg border bg-background/80 p-4"
       >
         <div className="grid gap-3">
@@ -639,7 +645,7 @@ function MappingSuggestionsV2AccountCard({
             <DetailItem label="rubrique cible" value={target.label} />
             <DetailItem
               label="interpretation"
-              value={formatMappingSuggestionV2OutcomeExplanation(item.outcome)}
+              value={inference ? "Vérifiez la rubrique avant de choisir votre affectation." : formatMappingSuggestionV2OutcomeExplanation(item.outcome)}
             />
           </dl>
         </div>
@@ -652,14 +658,14 @@ function MappingSuggestionsV2AccountCard({
   if (item.outcome === "ABSTENTION") {
     return (
       <article
-        aria-label={`simulation locale compte ${item.accountCode}`}
+        aria-label={`${inference ? "Résultat" : "simulation locale"} compte ${item.accountCode}`}
         className="grid min-w-0 gap-4 overflow-hidden rounded-lg border bg-background/80 p-4"
       >
         <div className="grid gap-3">
           <p className="text-sm font-semibold text-foreground">Aucune proposition</p>
           <dl className="grid min-w-0 gap-3 md:grid-cols-2 xl:grid-cols-3">
             <DetailItem
-              label="résultat local"
+              label={inference ? "résultat" : "résultat local"}
               value={mappingSuggestionV2OutcomeDetailLabels[item.outcome]}
             />
             <DetailItem label="compte" value={`${item.accountCode} - ${item.accountLabel}`} />
@@ -703,8 +709,10 @@ function MappingSuggestionsV2AccountIssueCard({
   accountLabel,
   message,
   outcome,
-  title
+  title,
+  inference = false
 }: {
+  inference?: boolean;
   accountCode: string;
   accountLabel: string;
   message: string;
@@ -713,14 +721,14 @@ function MappingSuggestionsV2AccountIssueCard({
 }) {
   return (
     <article
-      aria-label={`simulation locale compte ${accountCode}`}
+      aria-label={`${inference ? "Résultat" : "simulation locale"} compte ${accountCode}`}
       className="grid min-w-0 gap-4 overflow-hidden rounded-lg border bg-background/80 p-4"
     >
       <div className="grid gap-3">
         <p className="text-sm font-semibold text-foreground">{title}</p>
         <dl className="grid min-w-0 gap-3 md:grid-cols-2 xl:grid-cols-3">
           <DetailItem
-            label="résultat local"
+            label={inference ? "résultat" : "résultat local"}
             value={mappingSuggestionV2OutcomeDetailLabels[outcome]}
           />
           <DetailItem label="compte" value={`${accountCode} - ${accountLabel}`} />

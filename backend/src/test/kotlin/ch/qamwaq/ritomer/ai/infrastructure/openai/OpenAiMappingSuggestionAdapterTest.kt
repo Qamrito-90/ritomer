@@ -14,31 +14,55 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 
+/** Synthetic operator input; each new UUID represents a distinct test authorization. */
+fun armSimulatedTrial(directory: java.nio.file.Path, maxChf: String = "0.10"): java.util.UUID {
+  val id = java.util.UUID.randomUUID()
+  val today = java.time.LocalDate.now(java.time.ZoneOffset.UTC)
+  val grant = mapOf("trialId" to id.toString(), "source" to "SIMULATOR",
+    "expiresAt" to java.time.Instant.now().plusSeconds(3600).toString(),
+    "tariffDate" to today.toString(), "exchangeDate" to today.toString(),
+    "inputTokenCeiling" to 8192, "inputUsdPerMillion" to "0.825", "outputUsdPerMillion" to "4.95",
+    "chfPerUsd" to "1.0", "maxChf" to maxChf)
+  java.nio.file.Files.write(directory.resolve("authorization.json"), ObjectMapper().writeValueAsBytes(grant))
+  return id
+}
+
 /** Test peer for the actual SDK HTTP transport. Never receives a real credential. */
 class LocalMappingSimulator : AutoCloseable {
   private val mapper = ObjectMapper()
   private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
   val port: Int get() = server.address.port
   val requests = CopyOnWriteArrayList<JsonNode>()
+  val trialIds = CopyOnWriteArrayList<String>()
+  val wireHashes = CopyOnWriteArrayList<String>()
   @Volatile var scenario = "suggestion"
 
   init {
     server.createContext("/v1/chat/completions") { exchange ->
       exchange.use {
         check(it.requestMethod == "POST" && it.requestURI.path == "/v1/chat/completions")
-        val request = mapper.readTree(it.requestBody)
+        val bytesReceived = it.requestBody.readBytes()
+        val request = mapper.readTree(bytesReceived)
+        trialIds.add(it.requestHeaders.getFirst("X-Client-Request-Id") ?: "missing")
+        wireHashes.add(digest(bytesReceived))
         requests.add(request)
         val scenarioNow = scenario
+        if (scenarioNow == "redirect") {
+          it.responseHeaders.set("Location", "http://127.0.0.1:$port/v1/chat/completions")
+          it.sendResponseHeaders(307, -1)
+          return@use
+        }
         if (scenarioNow == "retry-after") {
           it.responseHeaders.set("Retry-After", "0")
           it.sendResponseHeaders(503, -1)
           return@use
         }
         if (scenarioNow == "timeout") {
-          Thread.sleep(2700)
+          Thread.sleep(32_000)
           return@use
         }
-        val proposed = mapOf("outcome" to "SUGGESTION", "targetCode" to TARGET,
+        val candidate = mapper.readTree(request.at("/messages/1/content").textValue()).path("candidates").first()
+        val proposed = mapOf("outcome" to "SUGGESTION", "targetCode" to candidate["code"].textValue(),
           "evidenceCodes" to listOf("ACCOUNT_LABEL", "TARGET_TAXONOMY"))
         val abstain = mapOf("outcome" to "ABSTENTION", "abstentionReasonCode" to "INSUFFICIENT_EVIDENCE",
           "evidenceCodes" to listOf("ACCOUNT_LABEL"))
@@ -53,12 +77,34 @@ class LocalMappingSimulator : AutoCloseable {
           else -> proposed
         }
         val content = if (scenarioNow == "invalid") "invalid" else mapper.writeValueAsString(mapOf("result" to row))
-        val envelope = mapOf("id" to "local-response", "object" to "chat.completion", "created" to 1,
+        val reportedInput = if (scenarioNow == "input-over-ceiling") 8193 else 14
+        val envelope = mapOf("id" to "sim-" + trialIds.last(), "object" to "chat.completion", "created" to 1,
           "model" to if (scenarioNow == "wrong-model") "wrong-pin" else request.path("model").textValue(),
+          "service_tier" to "default",
           "choices" to listOf(mapOf("index" to 0, "finish_reason" to "stop",
             "message" to mapOf("role" to "assistant", "content" to content))),
-          "usage" to mapOf("prompt_tokens" to 14, "completion_tokens" to 3, "total_tokens" to 17))
-        val bytes = mapper.writeValueAsBytes(envelope)
+          "usage" to mapOf("prompt_tokens" to reportedInput, "completion_tokens" to 3, "total_tokens" to reportedInput + 3))
+        val entity = when (scenarioNow) {
+          "no-usage" -> envelope - "usage"
+          "no-tier" -> envelope - "service_tier"
+          "wrong-tier" -> envelope + ("service_tier" to "priority")
+          "inconsistent-usage" -> envelope + ("usage" to mapOf("prompt_tokens" to 14, "completion_tokens" to 3, "total_tokens" to 16))
+          "gzip-too-large" -> envelope + ("padding" to "a".repeat(16_384))
+          else -> envelope
+        }
+        val contentBytes = mapper.writeValueAsBytes(entity)
+        val json = when (scenarioNow) {
+          "gzip-limit" -> contentBytes + ByteArray(16_384 - contentBytes.size) { 32 }
+          "gzip-limit-plus-one" -> contentBytes + ByteArray(16_385 - contentBytes.size) { 32 }
+          else -> contentBytes
+        }
+        val bytes = if (scenarioNow.startsWith("gzip-")) {
+          it.responseHeaders.set("Content-Encoding", "gzip")
+          java.io.ByteArrayOutputStream().use { out ->
+            java.util.zip.GZIPOutputStream(out).use { gzip -> gzip.write(json) }
+            out.toByteArray()
+          }
+        } else json
         it.responseHeaders.set("Content-Type", "application/json")
         it.sendResponseHeaders(200, bytes.size.toLong())
         it.responseBody.write(bytes)
@@ -68,25 +114,28 @@ class LocalMappingSimulator : AutoCloseable {
   }
 
   override fun close() = server.stop(0)
-  companion object { const val TARGET = "BS.ASSET.CASH_AND_EQUIVALENTS" }
 }
 
 class OpenAiMappingSuggestionAdapterTest {
   private val simulator = LocalMappingSimulator()
   private val meters = SimpleMeterRegistry()
-  private val adapter = OpenAiMappingSuggestionAdapter(simulator.port, meters)
-  private val candidates = listOf(MappingInferenceCandidate(LocalMappingSimulator.TARGET, "Liquid assets"),
-    MappingInferenceCandidate("BS.ASSET.TRADE_RECEIVABLES", "Trade receivables"))
+  @org.junit.jupiter.api.io.TempDir lateinit var state: java.nio.file.Path
+  private val adapter get() = OpenAiMappingSuggestionAdapter(simulator.port, meters, state.toString(), false)
+  private fun infer(): MappingInferenceResult {
+    armSimulatedTrial(state)
+    return adapter.infer(input).result
+  }
+  private val candidates = listOf(MappingInferenceCandidate("TEST.FIRST", "First test category"),
+    MappingInferenceCandidate("TEST.SECOND", "Second test category"))
   private val input = MappingInferenceInput("1000", "Local Bank CHF", candidates)
 
   @AfterEach fun close() {
-    adapter.close()
     simulator.close()
     meters.close()
   }
 
   @Test fun `real client emits strict schema and blind input then reads a reviewed suggestion`() {
-    assertThat(adapter.infer(input)).isEqualTo(MappingInferenceResult.Suggestion(LocalMappingSimulator.TARGET))
+    assertThat(infer()).isEqualTo(MappingInferenceResult.Suggestion("TEST.FIRST"))
     val wire = simulator.requests.single()
     val mapper = ObjectMapper()
     val data = mapper.readTree(wire.at("/messages/1/content").textValue())
@@ -95,31 +144,116 @@ class OpenAiMappingSuggestionAdapterTest {
     assertThat(data.path("sanitizedAccountLabel").textValue()).isEqualTo("Local Bank CHF")
     assertThat(wire.get("store").booleanValue()).isFalse()
     assertThat(wire.at("/response_format/json_schema/strict").booleanValue()).isTrue()
-    assertThat(wire.at("/messages/0/content").textValue()).doesNotContain(LocalMappingSimulator.TARGET)
+    assertThat(wire.at("/messages/0/content").textValue()).doesNotContain("TEST.FIRST")
     assertThat(wire.get("model").textValue()).isEqualTo("gpt-5.4-mini-2026-03-17")
-    assertThat(meters.get("ritomer.mapping.local.tokens").tag("direction","input").counter().count()).isEqualTo(14.0)
-    assertThat(meters.get("ritomer.mapping.local.tokens").tag("direction","output").counter().count()).isEqualTo(3.0)
+    assertThat(meters.get("ritomer.mapping.trial.tokens").tag("direction","input").counter().count()).isEqualTo(14.0)
+    assertThat(meters.get("ritomer.mapping.trial.tokens").tag("direction","output").counter().count()).isEqualTo(3.0)
   }
 
   @Test fun `abstention and invalid evidence remain distinct`() {
     simulator.scenario = "abstention"
-    assertThat(adapter.infer(input)).isEqualTo(MappingInferenceResult.Abstention(AbstentionReason.INSUFFICIENT_EVIDENCE))
+    assertThat(infer()).isEqualTo(MappingInferenceResult.Abstention(AbstentionReason.INSUFFICIENT_EVIDENCE))
     listOf("abstention-extra", "abstention-empty", "abstention-no-reason", "suggestion-missing",
-      "suggestion-duplicate", "unknown", "invalid", "wrong-model").forEach {
+      "suggestion-duplicate", "unknown", "invalid").forEach {
       simulator.scenario = it
-      assertThat(adapter.infer(input)).describedAs(it).isEqualTo(MappingInferenceResult.Invalid)
+      assertThat(infer()).describedAs(it).isEqualTo(MappingInferenceResult.Invalid)
     }
   }
 
-  @Test fun `immediate retry-after cannot repeat a POST`() {
-    simulator.scenario = "retry-after"
-    assertThat(adapter.infer(input)).isEqualTo(MappingInferenceResult.Unavailable)
-    assertThat(simulator.requests).hasSize(1)
+  @Test fun `decoded size is bounded even with gzip and missing usage is unknown`() {
+    for ((scenario, expected) in listOf("gzip-valid" to true, "gzip-limit" to true,
+      "gzip-limit-plus-one" to false, "gzip-too-large" to false, "no-usage" to true)) {
+      simulator.scenario = scenario
+      val id = armSimulatedTrial(state)
+      val result = adapter.infer(input)
+      assertThat(result.result is MappingInferenceResult.Suggestion).isEqualTo(expected)
+      val receipt = ObjectMapper().readTree(state.resolve("$id.receipt.json").toFile())
+      if (scenario == "no-usage" || !expected) {
+        assertThat(receipt.path("costStatus").asText()).isEqualTo("UNKNOWN")
+        assertThat(receipt.path("estimatedChf").isNull).isTrue()
+      }
+    }
   }
 
-  @Test fun `deadline returns an explicit timeout`() {
+  @Test fun `redirect and immediate retry-after cannot repeat a POST`() {
+    for (scenario in listOf("redirect", "retry-after")) {
+      simulator.scenario = scenario
+      val previous = simulator.requests.size
+      assertThat(infer()).isEqualTo(MappingInferenceResult.Unavailable)
+      assertThat(simulator.requests).hasSize(previous + 1)
+    }
+  }
+
+  private fun receiptAfterSingleSend(expected: MappingInferenceResult): JsonNode {
+    val id = armSimulatedTrial(state)
+    val before = simulator.requests.size
+    val attempt = adapter.infer(input)
+    assertThat(attempt.result).isEqualTo(expected)
+    assertThat(attempt.trialId).isEqualTo(id)
+    val file = state.resolve("$id.receipt.json")
+    val saved = java.nio.file.Files.readAllBytes(file)
+    assertThat(adapter.infer(input).result).isEqualTo(MappingInferenceResult.Unavailable)
+    assertThat(simulator.requests).hasSize(before + 1)
+    assertThat(simulator.trialIds.last()).isEqualTo(id.toString())
+    assertThat(java.nio.file.Files.readAllBytes(file)).containsExactly(*saved)
+    return ObjectMapper().readTree(saved).also { receipt ->
+      assertThat(receipt.required("trialId").textValue()).isEqualTo(id.toString())
+      assertThat(receipt.required("requestSha256").textValue()).isEqualTo(simulator.wireHashes.last())
+    }
+  }
+
+  @Test fun `unverified model retains its redacted identifier and coherent usage without a price`() {
+    simulator.scenario = "wrong-model"
+    val receipt = receiptAfterSingleSend(MappingInferenceResult.Invalid)
+    assertThat(receipt.required("modelReportedSha256").textValue()).isEqualTo(digest("wrong-pin".toByteArray()))
+    assertThat(receipt.toString()).doesNotContain("wrong-pin")
+    assertThat(receipt.required("expectedModelVerified").booleanValue()).isFalse()
+    assertThat(receipt.required("modelVerified").isNull).isTrue()
+    assertThat(receipt.required("inputTokens").intValue()).isEqualTo(14)
+    assertThat(receipt.required("outputTokens").intValue()).isEqualTo(3)
+    assertThat(receipt.required("totalTokens").intValue()).isEqualTo(17)
+    assertThat(receipt.required("inputTokenCeilingExceeded").booleanValue()).isFalse()
+    assertThat(receipt.required("costStatus").textValue()).isEqualTo("UNKNOWN")
+    assertThat(receipt.required("estimatedChf").isNull).isTrue()
+    assertThat(meters.get("ritomer.mapping.trial.tokens").tag("direction","input").counter().count()).isEqualTo(14.0)
+  }
+
+  @Test fun `input above the authorized ceiling is reported at observed usage and rejected`() {
+    simulator.scenario = "input-over-ceiling"
+    val receipt = receiptAfterSingleSend(MappingInferenceResult.Invalid)
+    val model = "gpt-5.4-mini-2026-03-17"
+    assertThat(receipt.required("modelReportedSha256").textValue()).isEqualTo(digest(model.toByteArray()))
+    assertThat(receipt.required("expectedModelVerified").booleanValue()).isTrue()
+    assertThat(receipt.required("modelVerified").textValue()).isEqualTo(model)
+    assertThat(receipt.required("inputTokenCeiling").intValue()).isEqualTo(8192)
+    assertThat(receipt.required("inputTokenCeilingExceeded").booleanValue()).isTrue()
+    assertThat(receipt.required("inputTokens").intValue()).isEqualTo(8193)
+    assertThat(receipt.required("outputTokens").intValue()).isEqualTo(3)
+    assertThat(receipt.required("totalTokens").intValue()).isEqualTo(8196)
+    assertThat(receipt.required("costStatus").textValue()).isEqualTo("ESTIMATED")
+    assertThat(receipt.required("estimatedChf").decimalValue()).isEqualByComparingTo("0.006774075")
+  }
+
+  @Test fun `unconfirmed tariff and inconsistent usage cannot generate an estimated cost`() {
+    for (scenario in listOf("no-tier", "wrong-tier", "inconsistent-usage")) {
+      simulator.scenario = scenario
+      val expected = if (scenario == "no-tier") MappingInferenceResult.Suggestion("TEST.FIRST") else MappingInferenceResult.Invalid
+      val receipt = receiptAfterSingleSend(expected)
+      assertThat(receipt.required("costStatus").textValue()).isEqualTo("UNKNOWN")
+      assertThat(receipt.required("estimatedChf").isNull).isTrue()
+      assertThat(receipt.required("inputTokens").isNull).isEqualTo(scenario == "inconsistent-usage")
+      assertThat(receipt.required("inputTokenCeilingExceeded").isNull).isEqualTo(scenario == "inconsistent-usage")
+    }
+  }
+
+  @Test fun `deadline returns an explicit timeout without inferred model usage or cost`() {
     simulator.scenario = "timeout"
-    assertThat(adapter.infer(input)).isEqualTo(MappingInferenceResult.Timeout)
-    assertThat(simulator.requests).hasSize(1)
+    val receipt = receiptAfterSingleSend(MappingInferenceResult.Timeout)
+    assertThat(receipt.required("expectedModelVerified").booleanValue()).isFalse()
+    for (key in listOf("modelReportedSha256", "modelVerified", "inputTokens", "outputTokens", "totalTokens",
+      "inputTokenCeilingExceeded", "estimatedChf")) {
+      assertThat(receipt.required(key).isNull).describedAs(key).isTrue()
+    }
+    assertThat(receipt.required("costStatus").textValue()).isEqualTo("UNKNOWN")
   }
 }

@@ -290,9 +290,11 @@ describe("AiMappingSuggestionsPanel", () => {
       accountCode: "1000", accountLabel: "Local Bank CHF", evidenceCodes: ["ACCOUNT_LABEL"],
       abstentionReasonCode: "INSUFFICIENT_EVIDENCE"
     };
-    const fetcher = vi.fn().mockResolvedValue(jsonResponse(200, {
-      ...READY_MAPPING_SUGGESTIONS_V2, closingFolderId: folder, items: [item]
-    }));
+    const res = jsonResponse(200, { ...READY_MAPPING_SUGGESTIONS_V2, closingFolderId: folder, items: [item] });
+    const trialId = "2998ca79-6713-456c-9faa-6a398b0cb68a";
+    res.headers.set("X-Ritomer-Inference-Source", outcome === "suggestion" ? "OPENAI_EU" : "SIMULATOR");
+    res.headers.set("X-Ritomer-Trial-Id", trialId);
+    const fetcher = vi.fn().mockResolvedValue(res);
     vi.stubGlobal("fetch", fetcher);
     render(<AiMappingSuggestionsPanel activeTenant={ACTIVE_TENANT} closingFolderId={folder} selectableTargets={SELECTABLE_TARGETS} />);
     expect(fetcher).not.toHaveBeenCalled();
@@ -301,9 +303,36 @@ describe("AiMappingSuggestionsPanel", () => {
       ? "Proposition à vérifier"
       : "Les preuves disponibles ne suffisent pas pour proposer une rubrique.";
     expect(await screen.findByText(visibleResult)).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(outcome === "suggestion" ? "OpenAI Europe" : "simulateur local"))).toHaveTextContent(trialId);
+    expect(screen.queryByText("résultat local")).toBeNull();
     expect(screen.getAllByRole("listitem")).toHaveLength(outcome === "suggestion" ? 2 : 1);
     expect(fetcher).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("link", {name: "Affecter manuellement"})).toBeInTheDocument();
+  });
+
+  it.each([
+    { item: OUTCOMES_MAPPING_SUGGESTIONS_V2.items[2], sent: false, message: "Cette demande n'est pas eligible a l'affectation assistee." },
+    { item: OUTCOMES_MAPPING_SUGGESTIONS_V2.items[3], sent: false, message: "Affectation assistee indisponible sur une balance obsolete." },
+    { item: { ...OUTCOMES_MAPPING_SUGGESTIONS_V2.items[4], accountCode: "1000" }, sent: true, message: "Affectation manuelle conservee." }
+  ])("keeps a blocked POST independent of its transport ($message)", async ({ item, sent, message }) => {
+    vi.stubEnv("DEV", true);
+    vi.stubEnv("VITE_RITOMER_MAPPING_LOCAL_INFERENCE", "true");
+    const folder = "00480000-0000-4000-8000-000000000004";
+    const res = jsonResponse(200, { ...READY_MAPPING_SUGGESTIONS_V2, closingFolderId: folder, items: [item] });
+    const trialId = "2998ca79-6713-456c-9faa-6a398b0cb68a";
+    if (sent) {
+      res.headers.set("X-Ritomer-Inference-Source", "OPENAI_EU");
+      res.headers.set("X-Ritomer-Trial-Id", trialId);
+    }
+    vi.mocked(global.fetch).mockResolvedValueOnce(res);
+    render(<AiMappingSuggestionsPanel activeTenant={ACTIVE_TENANT} closingFolderId={folder} />);
+    await userEvent.click(screen.getByRole("button", { name: "Demander une suggestion" }));
+    expect(await screen.findByText(message)).toBeVisible();
+    expect(screen.getByRole("link", { name: "Affecter manuellement" })).toBeVisible();
+    expect(screen.queryByText(/simulation locale|Source :/i)).toBeNull();
+    expect(screen.queryByLabelText(/simulation locale/i)).toBeNull();
+    if (sent) expect(screen.getByText(/Tentative vers OpenAI Europe/)).toHaveTextContent(trialId);
+    else expect(screen.queryByText(/Tentative vers|OpenAI Europe/)).toBeNull();
   });
 
   beforeEach(() => {
