@@ -32,7 +32,7 @@ paths:
           description: Single normalized v2 item. Both trial headers accompany a dispatched attempt with a receipt, including degraded outcomes. Locally blocked requests have neither header.
           headers:
             X-Ritomer-Inference-Source:
-              schema: { type: string, enum: [SIMULATOR, OPENAI_EU] }
+              schema: { type: string, enum: [SIMULATOR, OPENAI_EU, OPENAI_GLOBAL] }
             X-Ritomer-Trial-Id:
               schema: { type: string, format: uuid }
           content:

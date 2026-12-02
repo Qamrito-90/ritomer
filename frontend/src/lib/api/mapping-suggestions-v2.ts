@@ -264,7 +264,7 @@ export async function requestLocalMappingSuggestion(folderId: string, tenant: Ac
     if (source === null && trialId === null && item.outcome !== "SUGGESTION" && item.outcome !== "ABSTENTION") {
       return { item, provenance: null };
     }
-    if ((source !== "SIMULATOR" && source !== "OPENAI_EU") || !trialId || !z.string().uuid().safeParse(trialId).success) return null;
+    if ((source !== "SIMULATOR" && source !== "OPENAI_EU" && source !== "OPENAI_GLOBAL") || !trialId || !z.string().uuid().safeParse(trialId).success) return null;
     return { item, provenance: { source, trialId } };
   } catch {
     return null;

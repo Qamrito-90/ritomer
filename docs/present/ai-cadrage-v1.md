@@ -9,14 +9,15 @@ Il ne remplace ni la vision IA, ni le playbook IA, ni les contrats et garde-fous
 ## Ce qui est vrai maintenant
 
 - Le produit est AI-ready, mais pas encore AI-native dans le runtime.
-- Le [bilan de M1](../product/v1-plan.md#bilan-de-m1) clôt le parcours authentifié du comptable. M2 est le prochain chantier pour le socle d’exécution IA.
+- Le [bilan de M1](../product/v1-plan.md#bilan-de-m1) clôt le parcours authentifié du comptable. M2 est en cours pour le socle d’exécution IA.
 - Ce cadrage ne constitue aucune autorisation. Les etats de review, delivery, merge, decision owner et autorisation vivent uniquement dans les Evidence Packs, la pull request et les records specialises.
 - Le coeur metier reste deterministe, tenant-scoped, audit-ready et utilisable sans IA.
 - `030` livre une capacite de mapping assiste no-provider, evidence-first et human-in-the-loop.
 - La capacite livree expose des suggestions structurees de mapping, des preuves visibles et une decision humaine unitaire `ACCEPT`, `CORRECT` ou `REJECT`.
 - Le mapping manuel et le backend restent l'autorite metier : l'IA suggere, mais ne valide pas et n'applique jamais seule un mapping.
 - L'IA entre via le backend et des ports applicatifs stables, pas par des appels modele directs depuis le frontend.
-- Le [lot local 048](../../specs/done/048-m2-local-mapping-suggestion-v1.md) ajoute une demande explicite pour un compte synthétique, via le SDK Java OpenAI et un serveur simulé sur `127.0.0.1`. L'écran montre la provenance simulée. La dépense fournisseur est de 0 CHF. 048 est livrée. La [spec 049](../../specs/active/049-m2-openai-single-call-v1.md) prépare le transport EU désactivé par défaut et relie l’essai à la carte au moyen d’un reçu serveur. La preuve autorisée pour 049 reste simulée.
+- Le [lot 048](../../specs/done/048-m2-local-mapping-suggestion-v1.md) est livré. Il a qualifié la demande du comptable via le SDK Java OpenAI et l’affichage de la provenance sur simulateur local, pour une dépense fournisseur de 0 CHF.
+- Le 2 décembre 2026, Ritomer a affiché la suggestion réelle d’OpenAI Global « Cash and cash equivalents » pour le compte synthétique « 1000 — Local Bank CHF ». Le compte est resté libre après l’affichage. L’affectation a été enregistrée après le choix du comptable. L’autorisation de cet essai unique est consommée. Les destinations Europe et Global restent désactivées par défaut. La livraison du lot Global/USD est en cours. [Résultat de l’essai 049](../../specs/active/049-m2-openai-single-call-v1.md#essai-réel-du-2-décembre-2026) · [PR nº 136](https://github.com/Qamrito-90/ritomer/pull/136)
 - Toute capacite IA metier du present ou du futur proche doit rester evidence-first, structured-output et human-in-the-loop.
 - Aucune ecriture directe en base par l'IA n'est autorisee.
 - Le produit doit continuer a fonctionner si l'IA est indisponible.
@@ -29,7 +30,7 @@ Il ne remplace ni la vision IA, ni le playbook IA, ni les contrats et garde-fous
 
 ## Trajectoire IA approuvee, non livree
 
-- Pour la première tranche M2, la [revue du SDK](../../policies/dependency-security-review-m2.md) borne le choix au transport local simulé. La qualification future d'un fournisseur réel devra prouver son acceptation, ses contrôles de données, son usage et son coût.
+- La [revue du SDK pour 048](../../policies/dependency-security-review-m2.md) portait sur le transport simulé. Au-delà de l’essai ponctuel de 049, toute nouvelle exécution réelle exige une autorisation distincte.
 - M3 cible un seul agent borne avant toute orchestration multi-agentes : goal/run state, budgets, arret, registre d'outils interne type et versionne, outils read-only par defaut et confirmation humaine avant toute mutation. Le modele n'accede jamais directement a la base.
 - M4 cible le Mapping Assistant comme premier slice IA-native, en reutilisant les services deterministes de mapping et la revue humaine sans reprendre le rail 042.
 - MCP signifie `Model Context Protocol`. Il n'est ni un modele, ni un agent, ni un orchestrateur. Sa sequence cible est `INTERNAL_TOOL_REGISTRY -> MCP_CAPABILITY_CATALOG -> MCP_CLIENT_READ_ONLY -> AUTHORIZED_EXTERNAL_RESOURCES_AND_TOOLS -> MCP_SERVER_ONLY_IF_A_REAL_EXTERNAL_CLIENT_NEED_EXISTS`.
@@ -47,7 +48,7 @@ Il ne remplace ni la vision IA, ni le playbook IA, ni les contrats et garde-fous
 - requirement GraphQL pour activer l'IA
 - service IA dedie obligatoire dans la V1 courante
 - redaction IA runtime d'une annexe
-- activation d'un service IA externe, traitement par un modèle réel, coût facturé ou transfert de données au fournisseur
+- activation permanente d’un service IA externe ou nouvel envoi au fournisseur sur l’autorisation consommée de 049
 - agent runtime, runtime MCP, second provider actif ou orchestration multi-agentes dans le present
 - decision automatique ou approbation par IA d'un acte comptable, reglementaire ou financier
 
@@ -61,7 +62,7 @@ Il ne remplace ni la vision IA, ni le playbook IA, ni les contrats et garde-fous
 - Model pinning, prompt pinning, evals et logs obligatoires.
 - Feature flag et mode degrade obligatoires pour toute activation IA reelle.
 - Les donnees sensibles ne partent pas en clair vers des services IA externes.
-- Le mapping assiste `030` reste no-provider ; M2 sera un futur scope distinct et ne reactive pas `042`.
+- Le mapping assisté `030` reste sans fournisseur. M2 suit un périmètre distinct. `042` reste en backlog.
 - Le mapping manuel reste l'autorite metier durable.
 
 ## Artefacts vivants detailles du repo

@@ -75,6 +75,10 @@ const stateLabels: Record<MappingSuggestionsState, string> = {
     "Preuves insuffisantes pour preparer des suggestions. Continuez avec le mapping manuel."
 };
 
+const inferenceSourceLabels: Record<string, string> = {
+  SIMULATOR: "simulateur local", OPENAI_EU: "OpenAI Europe", OPENAI_GLOBAL: "OpenAI Global"
+};
+
 const mappingSuggestionsV2SimulationBanner = "Simulation locale — aucune IA externe active.";
 const mappingSuggestionsV2UnavailableMessage =
   "Simulation locale indisponible. L’affectation manuelle reste disponible.";
@@ -159,7 +163,7 @@ function LocalInferencePanel({
     <section className="grid gap-3 rounded-lg border p-4" aria-label="Suggestion pour le compte 1000" data-trial-id={provenance?.trialId}>
       <h4 className="text-lg font-semibold">Suggestion pour le compte 1000</h4>
       <p className="text-sm text-muted-foreground">Vous choisissez l’affectation.</p>
-      {provenance && <p>{item?.outcome === "SUGGESTION" || item?.outcome === "ABSTENTION" ? "Source :" : "Tentative vers"} {provenance.source === "SIMULATOR" ? "simulateur local" : "OpenAI Europe"} · Essai {provenance.trialId}</p>}
+      {provenance && <p>{item?.outcome === "SUGGESTION" || item?.outcome === "ABSTENTION" ? "Source :" : "Tentative vers"} {inferenceSourceLabels[provenance.source]} · Essai {provenance.trialId}</p>}
       <Button type="button" disabled={pending || item !== undefined} onClick={() => void request()}>
         {pending ? "Demande en cours…" : "Demander une suggestion"}
       </Button>

@@ -21,7 +21,7 @@ enum class AbstentionReason {
   OUT_OF_SCOPE, CONFLICTING_SIGNALS, INSUFFICIENT_EVIDENCE, TAXONOMY_GAP, AMBIGUOUS_TARGET
 }
 
-enum class MappingInferenceSource { SIMULATOR, OPENAI_EU }
+enum class MappingInferenceSource { SIMULATOR, OPENAI_EU, OPENAI_GLOBAL }
 
 data class MappingInferenceAttempt(
   val result: MappingInferenceResult,

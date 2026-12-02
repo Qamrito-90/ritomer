@@ -705,7 +705,7 @@ internal object DemoSeedLocalDataset {
     sourceFileName = "m2-local-bank-synthetic.csv",
     balanceLines = listOf(
       DemoBalanceLine(UUID.fromString("00480000-0000-4000-8000-000000000101"), 1,
-        "1000", "Local Bank CHF", BigDecimal.TEN, BigDecimal.ZERO)
+        "1000", "Local Bank CHF", BigDecimal.ZERO, BigDecimal.ZERO)
     ),
     manualMappings = emptyList()
   )

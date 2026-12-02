@@ -45,11 +45,16 @@ class OpenAiMappingSuggestionAdapter(
   @Value("\${ritomer.ai.mapping-local-inference.port:18048}") port: Int,
   private val meters: MeterRegistry,
   @Value("\${ritomer.ai.mapping-local-inference.state-directory:}") stateDirectory: String,
-  @Value("\${ritomer.ai.mapping-local-inference.real-enabled:false}") realEnabled: Boolean
+  @Value("\${ritomer.ai.mapping-local-inference.real-enabled:false}") realEnabled: Boolean,
+  @Value("\${ritomer.ai.mapping-local-inference.real-destination:OPENAI_EU}") realDestination: MappingInferenceSource = MappingInferenceSource.OPENAI_EU
 ) : MappingSuggestionInferenceAccess {
-  private val source = if (realEnabled) MappingInferenceSource.OPENAI_EU else MappingInferenceSource.SIMULATOR
+  private val source = if (realEnabled) realDestination else MappingInferenceSource.SIMULATOR
   private val trial = OpenAiMappingTrial(Path.of(stateDirectory), source)
-  private val endpoint = if (realEnabled) "https://eu.api.openai.com/v1" else "http://127.0.0.1:$port/v1"
+  private val endpoint = when (source) {
+    MappingInferenceSource.OPENAI_GLOBAL -> "https://api.openai.com/v1"
+    MappingInferenceSource.OPENAI_EU -> "https://eu.api.openai.com/v1"
+    MappingInferenceSource.SIMULATOR -> "http://127.0.0.1:$port/v1"
+  }
   private val mapper = trialJson
   private val prompt = pinnedText("mapping-suggestion-system-v1.md", PROMPT_SHA)
   private val format = run {
@@ -62,7 +67,10 @@ class OpenAiMappingSuggestionAdapter(
     ).build()
   }
 
-  init { require(port in 1..65535) { "A local simulator port is required." } }
+  init {
+    require(realDestination != MappingInferenceSource.SIMULATOR) { "Select an OpenAI destination for real inference." }
+    require(port in 1..65535) { "A local simulator port is required." }
+  }
 
   private class Refused : IOException()
   private class BadResponse : IOException()
@@ -71,7 +79,7 @@ class OpenAiMappingSuggestionAdapter(
   private data class ReportedUsage(val input: BigInteger, val output: BigInteger) {
     val total: BigInteger get() = input + output
 
-    fun estimatedChf(grant: OpenAiMappingTrial.Grant) =
+    fun estimatedCost(grant: OpenAiMappingTrial.Grant) =
       input.toBigDecimal() * grant.cost(1, 0) + output.toBigDecimal() * grant.cost(0, 1)
   }
 
@@ -110,7 +118,7 @@ class OpenAiMappingSuggestionAdapter(
         if (original.method != "POST" || original.url.toString() != "$endpoint/chat/completions" ||
           !grant.consume(bytes.size, hash)) throw Refused()
         val outbound = original.newBuilder().header("X-Client-Request-Id", grant.id.toString())
-        if (source == MappingInferenceSource.OPENAI_EU) {
+        if (source != MappingInferenceSource.SIMULATOR) {
           val key = System.getenv("RITOMER_OPENAI_TRIAL_KEY")?.takeIf { it.isNotBlank() } ?: throw Refused()
           outbound.header("Authorization", "Bearer $key")
         }
@@ -185,7 +193,7 @@ class OpenAiMappingSuggestionAdapter(
     val tags = arrayOf("source", source.name, "result", result.javaClass.simpleName)
     meters.timer("ritomer.mapping.trial.request", *tags).record(elapsed)
     val counts = reportedUsage
-    val usageCost = counts?.takeIf { standardTariffVerified }?.estimatedChf(grant)
+    val usageCost = counts?.takeIf { standardTariffVerified }?.estimatedCost(grant)
     if (counts != null) {
       meters.counter("ritomer.mapping.trial.tokens", "source", source.name, "direction", "input").increment(counts.input.toDouble())
       meters.counter("ritomer.mapping.trial.tokens", "source", source.name, "direction", "output").increment(counts.output.toDouble())
@@ -199,9 +207,12 @@ class OpenAiMappingSuggestionAdapter(
       "requestBytes" to wireBytes, "httpStatus" to httpStatus, "responseIdSha256" to responseIdHash,
       "inputTokens" to counts?.input, "outputTokens" to counts?.output, "totalTokens" to counts?.total,
       "inputTokenCeiling" to grant.inputCeiling, "inputTokenCeilingExceeded" to inputCeilingExceeded,
-      "providerMs" to elapsed.toMillis(),
-      "estimatedChf" to usageCost, "costStatus" to if (usageCost == null) "UNKNOWN" else "ESTIMATED",
-      "costCeilingChf" to grant.cost(grant.inputCeiling, 256))
+      "providerMs" to elapsed.toMillis(), "costStatus" to if (usageCost == null) "UNKNOWN" else "ESTIMATED"
+    ) + if (source == MappingInferenceSource.OPENAI_GLOBAL) {
+      mapOf("currency" to "USD", "estimatedUsd" to usageCost, "costCeilingUsd" to grant.costCeiling)
+    } else {
+      mapOf("estimatedChf" to usageCost, "costCeilingChf" to grant.costCeiling)
+    }
     return try {
       grant.saveReceipt(receipt)
       MappingInferenceAttempt(result, source, grant.id)
