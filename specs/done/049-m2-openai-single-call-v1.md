@@ -1,5 +1,7 @@
 # 049 — Une demande de suggestion, un appel au plus
 
+**Livrée sur `main` le 2 décembre 2026.** La PR nº 136 a intégré le lot Global/USD au squash `07a5937a4021fa8514606262d81c152306966bee`. M2 est clos pour le dossier synthétique qualifié. [PR nº 136](https://github.com/Qamrito-90/ritomer/pull/136) · [Bilan de M2](../../docs/product/v1-plan.md#bilan-de-m2)
+
 ## Résultat et limites
 
 Sur le dossier fictif de 048, le comptable demande une suggestion pour la ligne libre `1000 — Local Bank CHF`. Le serveur contrôle session, CSRF, rôle, tenant, version, provenance et absence d’affectation. Le prompt, le modèle et le schéma de 048 sont épinglés. Le message utilisateur contient le code, le libellé synthétique et les 24 rubriques admissibles triées. Le classement attendu appartient à l’assertion de test.
@@ -10,7 +12,7 @@ Le POST existant renvoie le read-model v2 et, pour une tentative effectivement e
 
 Lors de l’essai `67943406-7b35-4176-abd4-0256969ee014`, Ritomer a affiché la suggestion d’OpenAI Global « Cash and cash equivalents » pour le compte synthétique `1000 — Local Bank CHF`. Le compte était encore libre après l’affichage. Luis a ensuite choisi cette rubrique. L’affectation manuelle a été enregistrée puis relue dans Ritomer après rechargement et dans PostgreSQL.
 
-OpenAI a déclaré 850 jetons (800 entrants et 50 sortants), soit un coût estimé de 0,000825 USD sur cet usage. L’autorisation de l’appel unique est consommée. L’accès réel reste désactivé par défaut. La livraison du lot Global/USD est en cours dans la [PR nº 136](https://github.com/Qamrito-90/ritomer/pull/136). Le compte rendu local `out/m2-049-real-global-usd-seed/compte-rendu.md` relie la carte, le reçu expurgé et la relecture de l’affectation.
+OpenAI a déclaré 850 jetons (800 entrants et 50 sortants), soit un coût estimé de 0,000825 USD sur cet usage. L’autorisation de l’appel unique est consommée. L’accès réel reste désactivé par défaut. Le compte rendu local `out/m2-049-real-global-usd-seed/compte-rendu.md` relie la carte, le reçu expurgé et la relecture de l’affectation.
 
 ## Qualification locale historique · variante Global du 30 novembre 2026
 

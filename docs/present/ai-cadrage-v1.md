@@ -9,7 +9,7 @@ Il ne remplace ni la vision IA, ni le playbook IA, ni les contrats et garde-fous
 ## Ce qui est vrai maintenant
 
 - Le produit est AI-ready, mais pas encore AI-native dans le runtime.
-- Le [bilan de M1](../product/v1-plan.md#bilan-de-m1) clôt le parcours authentifié du comptable. M2 est en cours pour le socle d’exécution IA.
+- M1 a livré le parcours authentifié du comptable. M2 a atteint son résultat sur le dossier synthétique qualifié. Aucune spec n’est active. M3 est le prochain jalon à cadrer. [Bilan de M2](../product/v1-plan.md#bilan-de-m2)
 - Ce cadrage ne constitue aucune autorisation. Les etats de review, delivery, merge, decision owner et autorisation vivent uniquement dans les Evidence Packs, la pull request et les records specialises.
 - Le coeur metier reste deterministe, tenant-scoped, audit-ready et utilisable sans IA.
 - `030` livre une capacite de mapping assiste no-provider, evidence-first et human-in-the-loop.
@@ -17,7 +17,7 @@ Il ne remplace ni la vision IA, ni le playbook IA, ni les contrats et garde-fous
 - Le mapping manuel et le backend restent l'autorite metier : l'IA suggere, mais ne valide pas et n'applique jamais seule un mapping.
 - L'IA entre via le backend et des ports applicatifs stables, pas par des appels modele directs depuis le frontend.
 - Le [lot 048](../../specs/done/048-m2-local-mapping-suggestion-v1.md) est livré. Il a qualifié la demande du comptable via le SDK Java OpenAI et l’affichage de la provenance sur simulateur local, pour une dépense fournisseur de 0 CHF.
-- Le 2 décembre 2026, Ritomer a affiché la suggestion réelle d’OpenAI Global « Cash and cash equivalents » pour le compte synthétique « 1000 — Local Bank CHF ». Le compte est resté libre après l’affichage. L’affectation a été enregistrée après le choix du comptable. L’autorisation de cet essai unique est consommée. Les destinations Europe et Global restent désactivées par défaut. La livraison du lot Global/USD est en cours. [Résultat de l’essai 049](../../specs/active/049-m2-openai-single-call-v1.md#essai-réel-du-2-décembre-2026) · [PR nº 136](https://github.com/Qamrito-90/ritomer/pull/136)
+- Le 2 décembre 2026, Ritomer a affiché la suggestion réelle d’OpenAI Global « Cash and cash equivalents » pour le compte synthétique « 1000 — Local Bank CHF ». Le compte est resté libre après l’affichage. L’affectation a été enregistrée après le choix du comptable. L’autorisation de cet essai unique est consommée. Les destinations Europe et Global restent désactivées par défaut. La PR nº 136 a livré 049 sur `main`. [Résultat de l’essai 049](../../specs/done/049-m2-openai-single-call-v1.md#essai-réel-du-2-décembre-2026) · [PR nº 136](https://github.com/Qamrito-90/ritomer/pull/136)
 - Toute capacite IA metier du present ou du futur proche doit rester evidence-first, structured-output et human-in-the-loop.
 - Aucune ecriture directe en base par l'IA n'est autorisee.
 - Le produit doit continuer a fonctionner si l'IA est indisponible.
