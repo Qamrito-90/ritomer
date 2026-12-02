@@ -11,16 +11,18 @@ La roadmap canonique M0–M8 vit dans `docs/product/product-roadmap.md`. Ce plan
 ```text
 M0_STATUS=DONE_CANONICAL_ROADMAP_REBASELINE
 M1_STATUS=DONE
-NEXT_MILESTONE=M2_AI_RUNTIME_CORE
+M2_STATUS=DONE_SYNTHETIC_SCOPE
+NEXT_MILESTONE=M3_AGENTIC_KERNEL_V1
 CRITICAL_PATH=M0_TO_M5
 FIRST_AI_NATIVE_VERTICAL_SLICE=MAPPING_ASSISTANT_AGENT
 
-ACTIVE_SPEC=049-m2-openai-single-call-v1
-ACTIVE_SPEC_ID=049
-ACTIVE_SPEC_COUNT=1
+ACTIVE_SPEC=AUCUNE
+ACTIVE_SPEC_ID=AUCUN
+ACTIVE_SPEC_COUNT=0
 SPEC_046=DONE
 SPEC_047=DONE
 SPEC_048=DONE_LOCAL_SIMULATOR
+SPEC_049=DONE
 M1_1A_SCOPE=BACKEND_AUTH_TENANT_FOUNDATION_WITH_CORRECTIVE_M8
 M1_1A_IMPLEMENTED=YES
 M1_1_FINAL_OUTCOME_DELIVERED=YES
@@ -35,7 +37,7 @@ M1_1D_DELIVERED=YES
 
 M0 a synchronisé les documents vivants et borné le checker 042 à ses responsabilités historiques. 046 a livré la fondation locale M1.1. La spécification [047](../../specs/done/047-shared-oidc-session-v1.md) est terminée. La PR #130 a livré le socle OIDC/JDBC et la [PR #131](https://github.com/Qamrito-90/ritomer/pull/131) a intégré le complément qualifié par B39 en non-production, après vérification du repos et de l’arrêt. M1 est terminé dans la portée définie ci-dessous.
 
-La [spec 048](../../specs/done/048-m2-local-mapping-suggestion-v1.md) est livrée sur simulateur local (PR nº 134). La [spec 049](../../specs/active/049-m2-openai-single-call-v1.md) prépare un unique appel sur le même dossier et le qualifie localement.
+M2 est terminé dans le périmètre du dossier synthétique qualifié. M3 est le prochain jalon à cadrer. Aucune spec n’est active.
 
 Les états de review, delivery, merge, décision owner et autorisation vivent uniquement dans les Evidence Packs, la pull request et les records spécialisés.
 
@@ -52,6 +54,16 @@ Les [tests du routeur](../../frontend/src/app/router.test.tsx) couvrent la navig
 | Session expirée | « Session expirée » et « Se reconnecter » apparaissent. Le tenant et les données protégées disparaissent. | Le serveur répond `401 SESSION_EXPIRED`. Les tests de session couvrent l’inactivité et la durée absolue. Le refus avant autorisation du tenant ne crée aucun audit métier. |
 
 Les [règles d’autorité et d’audit de 046](../../specs/done/046-authenticated-session-foundation-v1.md) et le [contrat de session](../../contracts/openapi/auth-session-api.yaml) restent applicables. Le [test de sélection de tenant](../../backend/src/test/kotlin/ch/qamwaq/ritomer/BackendApplicationSmokeTest.kt) vérifie l’absence d’audit sur le refus. Les [tests Spring de session partagée](../../backend/src/test/kotlin/ch/qamwaq/ritomer/identity/api/SharedOidcSessionSecurityTest.kt) et les [tests d’admission](../../backend/src/test/kotlin/ch/qamwaq/ritomer/identity/application/OidcSessionAuthenticationServiceTest.kt) couvrent les statuts de session et la relecture des droits. L’audit métier de sélection d’entreprise intervient après validation explicite de l’appartenance. La première tranche du socle d’exécution IA est bornée par la spec 048.
+
+## Bilan de M2
+
+| Critère de sortie | Résultat et preuve |
+| --- | --- |
+| Choix de l’intégration et contrôles avant envoi | Après comparaison avec Spring AI, 048 a retenu le SDK Java officiel derrière le port interne. Le backend borne les données au compte synthétique et aux 24 rubriques admissibles. Pour l’appel Global, 049 lie l’autorisation à la destination et à l’empreinte de la requête, vérifie le budget et consomme l’autorisation avant envoi. [Revue du SDK](../../policies/dependency-security-review-m2.md) · [Conditions du mandat 049](../../specs/done/049-m2-openai-single-call-v1.md) |
+| Sortie structurée et observable | Le 2 décembre 2026, le backend a appelé OpenAI Global avec le modèle `gpt-5.4-mini-2026-03-17`, le prompt `mapping-suggestion-system-v1` et le schéma `mapping-provider-output-v1` épinglés. Pour « 1000 — Local Bank CHF », la carte a affiché la rubrique attendue « Cash and cash equivalents » avec les preuves du libellé et de la rubrique. Le reçu expurgé donne 800 jetons entrants et 50 sortants, soit **0,000825 USD estimé**. La carte est apparue **5,180 s** après le clic. [Cas de référence](../../contracts/ai/mapping-suggestion-v2.corpus.json) · [Essai réel de 049](../../specs/done/049-m2-openai-single-call-v1.md#essai-réel-du-2-décembre-2026) · [Mesures de la PR 136](https://github.com/Qamrito-90/ritomer/pull/136) |
+| Décision humaine et mode dégradé | Sur simulateur, IA désactivée, délai dépassé et sortie invalide donnent un état explicite et permettent l’affectation manuelle. Lors de l’essai réel, le compte est resté libre après la suggestion. Luis a choisi la rubrique, puis l’affectation a été relue après rechargement dans Ritomer et dans PostgreSQL. [Qualification de 048](../../specs/done/048-m2-local-mapping-suggestion-v1.md#résultat-et-critères) · [Parcours simulés de 049](https://github.com/Qamrito-90/ritomer/pull/135) · [Décision du comptable](../../specs/done/049-m2-openai-single-call-v1.md#essai-réel-du-2-décembre-2026) |
+
+La PR 136 a livré 049 sur `main` au squash `07a5937a4021fa8514606262d81c152306966bee`. Les deux CI post-fusion ont réussi sur ce commit. L’autorisation de l’essai réel est consommée et l’accès réel reste désactivé par défaut. [CI backend](https://github.com/Qamrito-90/ritomer/actions/runs/46864378119) · [CI frontend](https://github.com/Qamrito-90/ritomer/actions/runs/46864378460)
 
 ## Outcome M1.1 local accompli — fondation de session
 
@@ -98,7 +110,7 @@ HUMAN_CONFIRMATION_BEFORE_MUTATION=YES
 DIRECT_MODEL_DATABASE_ACCESS=NO
 ```
 
-048 retient le SDK Java officiel derrière un port interne pour le simulateur local. La qualification du service OpenAI réel appartient à une étape ultérieure. M3 introduira un registre d'outils typé et MCP-adaptable, sans runtime MCP.
+048 et 049 utilisent le SDK Java officiel derrière le même port interne. Le registre d’outils typé et adaptable à MCP relève du cadrage de M3.
 
 ### Model Context Protocol
 
@@ -181,6 +193,8 @@ M7 attend une alpha M5 stable, des captures réelles, un slice IA-native fonctio
 - `specs/done/045-design-partner-research-protocol-v1.md` — `DONE / DOCS_ONLY_RESEARCH_PROTOCOL_DELIVERED` ; protocole documentaire versionné et fail-closed livré et clôturé, sans recherche, collecte, donnée réelle, activité externe ni runtime.
 
 - `specs/done/046-authenticated-session-foundation-v1.md` — fondation de session M1.1 locale/synthétique accomplie ; classement Done proposé par ce candidat documentaire, publication restant à autoriser séparément.
+- [048](../../specs/done/048-m2-local-mapping-suggestion-v1.md) — parcours du comptable qualifié sur simulateur local et livré par la [PR nº 134](https://github.com/Qamrito-90/ritomer/pull/134).
+- [049](../../specs/done/049-m2-openai-single-call-v1.md) — appel unique OpenAI Global sur dossier synthétique, livré par la [PR nº 136](https://github.com/Qamrito-90/ritomer/pull/136).
 
 ### État de M1.2 après livraison de 047
 
