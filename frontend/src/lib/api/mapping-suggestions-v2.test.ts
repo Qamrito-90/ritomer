@@ -70,14 +70,14 @@ function validReadModel(overrides: Record<string, unknown> = {}) {
 }
 
 describe("mapping suggestions v2 parser", () => {
-  it("requests one account by POST and verifies the returned dossier and account", async () => {
+  it.each(["OPENAI_EU", "OPENAI_GLOBAL"])("requests one account by POST and verifies provenance %s", async (source) => {
     const trialId = "2998ca79-6713-456c-9faa-6a398b0cb68a";
     const success = jsonResponse(200, validReadModel({items: [SUGGESTION]}));
-    success.headers.set("X-Ritomer-Inference-Source", "OPENAI_EU");
+    success.headers.set("X-Ritomer-Inference-Source", source);
     success.headers.set("X-Ritomer-Trial-Id", trialId);
     const fetcher = vi.fn().mockResolvedValueOnce(success)
       .mockResolvedValueOnce(jsonResponse(200, validReadModel({items: [ABSTENTION]})));
-    expect(await requestLocalMappingSuggestion(CLOSING_FOLDER_ID, ACTIVE_TENANT, fetcher)).toEqual({item: SUGGESTION, provenance: {source: "OPENAI_EU", trialId}});
+    expect(await requestLocalMappingSuggestion(CLOSING_FOLDER_ID, ACTIVE_TENANT, fetcher)).toEqual({item: SUGGESTION, provenance: {source, trialId}});
     expect(fetcher.mock.calls[0][0]).toBe(`/api/closing-folders/${CLOSING_FOLDER_ID}/mappings/suggestions-v2/accounts/1000/generate`);
     expect(fetcher.mock.calls[0][1].method).toBe("POST");
     // This corpus abstention belongs to a different account.

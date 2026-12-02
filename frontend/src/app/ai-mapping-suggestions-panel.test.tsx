@@ -281,7 +281,10 @@ function expectOutcomeSummaryCount(label: string, count: number) {
 }
 
 describe("AiMappingSuggestionsPanel", () => {
-  it.each(["suggestion", "abstention"] as const)("renders the local SDK %s after a single explicit request", async (outcome) => {
+  it.each([
+    ["suggestion", "OPENAI_EU", "OpenAI Europe"], ["abstention", "SIMULATOR", "simulateur local"],
+    ["suggestion", "OPENAI_GLOBAL", "OpenAI Global"], ["abstention", "OPENAI_GLOBAL", "OpenAI Global"]
+  ] as const)("renders %s from %s after a single explicit request", async (outcome, source, label) => {
     vi.stubEnv("DEV", true);
     vi.stubEnv("VITE_RITOMER_MAPPING_LOCAL_INFERENCE", "true");
     const folder = "00480000-0000-4000-8000-000000000004";
@@ -292,7 +295,7 @@ describe("AiMappingSuggestionsPanel", () => {
     };
     const res = jsonResponse(200, { ...READY_MAPPING_SUGGESTIONS_V2, closingFolderId: folder, items: [item] });
     const trialId = "2998ca79-6713-456c-9faa-6a398b0cb68a";
-    res.headers.set("X-Ritomer-Inference-Source", outcome === "suggestion" ? "OPENAI_EU" : "SIMULATOR");
+    res.headers.set("X-Ritomer-Inference-Source", source);
     res.headers.set("X-Ritomer-Trial-Id", trialId);
     const fetcher = vi.fn().mockResolvedValue(res);
     vi.stubGlobal("fetch", fetcher);
@@ -303,7 +306,7 @@ describe("AiMappingSuggestionsPanel", () => {
       ? "Proposition à vérifier"
       : "Les preuves disponibles ne suffisent pas pour proposer une rubrique.";
     expect(await screen.findByText(visibleResult)).toBeInTheDocument();
-    expect(screen.getByText(new RegExp(outcome === "suggestion" ? "OpenAI Europe" : "simulateur local"))).toHaveTextContent(trialId);
+    expect(screen.getByText(new RegExp(label))).toHaveTextContent(trialId);
     expect(screen.queryByText("résultat local")).toBeNull();
     expect(screen.getAllByRole("listitem")).toHaveLength(outcome === "suggestion" ? 2 : 1);
     expect(fetcher).toHaveBeenCalledTimes(1);

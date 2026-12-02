@@ -16,7 +16,7 @@ Il ne remplace ni la vision IA, ni le playbook IA, ni les contrats et garde-fous
 - La capacite livree expose des suggestions structurees de mapping, des preuves visibles et une decision humaine unitaire `ACCEPT`, `CORRECT` ou `REJECT`.
 - Le mapping manuel et le backend restent l'autorite metier : l'IA suggere, mais ne valide pas et n'applique jamais seule un mapping.
 - L'IA entre via le backend et des ports applicatifs stables, pas par des appels modele directs depuis le frontend.
-- Le [lot local 048](../../specs/done/048-m2-local-mapping-suggestion-v1.md) ajoute une demande explicite pour un compte synthétique, via le SDK Java OpenAI et un serveur simulé sur `127.0.0.1`. L'écran montre la provenance simulée. La dépense fournisseur est de 0 CHF. 048 est livrée. La [spec 049](../../specs/active/049-m2-openai-single-call-v1.md) prépare le transport EU désactivé par défaut et relie l’essai à la carte au moyen d’un reçu serveur. La preuve autorisée pour 049 reste simulée.
+- Le [lot local 048](../../specs/done/048-m2-local-mapping-suggestion-v1.md) ajoute une demande explicite pour un compte synthétique, via le SDK Java OpenAI et un serveur simulé sur `127.0.0.1`. L'écran montre la provenance simulée. La dépense fournisseur est de 0 CHF. 048 est livrée. La [spec 049](../../specs/active/049-m2-openai-single-call-v1.md) prépare les destinations fixes Europe et Global, désactivées par défaut et relie l’essai à la carte au moyen d’un reçu serveur. La preuve autorisée pour 049 reste simulée.
 - Toute capacite IA metier du present ou du futur proche doit rester evidence-first, structured-output et human-in-the-loop.
 - Aucune ecriture directe en base par l'IA n'est autorisee.
 - Le produit doit continuer a fonctionner si l'IA est indisponible.

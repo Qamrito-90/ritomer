@@ -28,9 +28,11 @@ fun armSimulatedTrial(directory: java.nio.file.Path, maxChf: String = "0.10"): j
 }
 
 /** Test peer for the actual SDK HTTP transport. Never receives a real credential. */
-class LocalMappingSimulator : AutoCloseable {
+class LocalMappingSimulator(
+  private val server: HttpServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+) : AutoCloseable {
   private val mapper = ObjectMapper()
-  private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+  val destinations = CopyOnWriteArrayList<String>()
   val port: Int get() = server.address.port
   val requests = CopyOnWriteArrayList<JsonNode>()
   val trialIds = CopyOnWriteArrayList<String>()
@@ -41,6 +43,8 @@ class LocalMappingSimulator : AutoCloseable {
     server.createContext("/v1/chat/completions") { exchange ->
       exchange.use {
         check(it.requestMethod == "POST" && it.requestURI.path == "/v1/chat/completions")
+        val scheme = if (it is com.sun.net.httpserver.HttpsExchange) "https" else "http"
+        destinations.add("$scheme://${it.requestHeaders.getFirst("Host")}${it.requestURI}")
         val bytesReceived = it.requestBody.readBytes()
         val request = mapper.readTree(bytesReceived)
         trialIds.add(it.requestHeaders.getFirst("X-Client-Request-Id") ?: "missing")
@@ -77,7 +81,11 @@ class LocalMappingSimulator : AutoCloseable {
           else -> proposed
         }
         val content = if (scenarioNow == "invalid") "invalid" else mapper.writeValueAsString(mapOf("result" to row))
-        val reportedInput = if (scenarioNow == "input-over-ceiling") 8193 else 14
+        val reportedInput = when (scenarioNow) {
+          "input-over-ceiling" -> 8193
+          "global-input-over-ceiling" -> 272_001
+          else -> 14
+        }
         val envelope = mapOf("id" to "sim-" + trialIds.last(), "object" to "chat.completion", "created" to 1,
           "model" to if (scenarioNow == "wrong-model") "wrong-pin" else request.path("model").textValue(),
           "service_tier" to "default",
@@ -136,6 +144,7 @@ class OpenAiMappingSuggestionAdapterTest {
 
   @Test fun `real client emits strict schema and blind input then reads a reviewed suggestion`() {
     assertThat(infer()).isEqualTo(MappingInferenceResult.Suggestion("TEST.FIRST"))
+    assertThat(simulator.destinations.single()).isEqualTo("http://127.0.0.1:${simulator.port}/v1/chat/completions")
     val wire = simulator.requests.single()
     val mapper = ObjectMapper()
     val data = mapper.readTree(wire.at("/messages/1/content").textValue())
@@ -199,6 +208,8 @@ class OpenAiMappingSuggestionAdapterTest {
     return ObjectMapper().readTree(saved).also { receipt ->
       assertThat(receipt.required("trialId").textValue()).isEqualTo(id.toString())
       assertThat(receipt.required("requestSha256").textValue()).isEqualTo(simulator.wireHashes.last())
+      assertThat(receipt.required("costCeilingChf").decimalValue()).isEqualByComparingTo("0.0080256")
+      assertThat(receipt.has("estimatedUsd") || receipt.has("costCeilingUsd") || receipt.has("currency")).isFalse()
     }
   }
 

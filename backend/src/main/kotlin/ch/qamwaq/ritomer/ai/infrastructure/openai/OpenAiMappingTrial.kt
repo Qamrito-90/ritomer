@@ -47,18 +47,32 @@ internal class OpenAiMappingTrial(private val directory: Path, private val sourc
       val now = Instant.now()
       require(now < expires && expires <= now.plusSeconds(48 * 3600))
       val today = LocalDate.now(ZoneOffset.UTC)
-      for (key in listOf("tariffDate", "exchangeDate")) {
-        require(LocalDate.parse(row.required(key).textValue()) <= today)
-      }
+      require(LocalDate.parse(row.required("tariffDate").textValue()) <= today)
       val inputLimit = row.required("inputTokenCeiling")
-      require(inputLimit.isInt && inputLimit.intValue() in 1..65_536)
+      val global = source == MappingInferenceSource.OPENAI_GLOBAL
+      require(inputLimit.isInt && if (global) inputLimit.intValue() == 272_000 else inputLimit.intValue() in 1..65_536)
       val binding = row.get("requestSha256")?.textValue()
       require(binding == null || binding.matches(Regex("[a-f0-9]{64}")))
-      require(source != MappingInferenceSource.OPENAI_EU || binding != null)
-      val cap = decimal(row, "maxChf")
-      require(cap <= BigDecimal("0.10"))
-      Grant(id, source, expires, directory, binding, inputLimit.intValue(),
-        decimal(row, "inputUsdPerMillion"), decimal(row, "outputUsdPerMillion"), decimal(row, "chfPerUsd"), cap)
+      require(source == MappingInferenceSource.SIMULATOR || binding != null)
+
+      val inputRate = decimal(row, "inputUsdPerMillion")
+      val outputRate = decimal(row, "outputUsdPerMillion")
+      val budgetLimit: BigDecimal
+      val budgetUnitsPerUsd: BigDecimal
+      if (global) {
+        require(row.required("currency").textValue() == "USD")
+        require(listOf("maxChf", "chfPerUsd", "maxChfPerUsd", "taxAndFeesCeilingChf", "exchangeDate").none(row::has))
+        require(inputRate.compareTo(BigDecimal("0.75")) == 0 && outputRate.compareTo(BigDecimal("4.50")) == 0)
+        budgetLimit = decimal(row, "maxUsd")
+        require(budgetLimit <= BigDecimal("0.21"))
+        budgetUnitsPerUsd = BigDecimal.ONE
+      } else {
+        require(LocalDate.parse(row.required("exchangeDate").textValue()) <= today)
+        budgetLimit = decimal(row, "maxChf")
+        require(budgetLimit <= BigDecimal("0.10"))
+        budgetUnitsPerUsd = decimal(row, "chfPerUsd")
+      }
+      Grant(id, source, expires, directory, binding, inputLimit.intValue(), inputRate, outputRate, budgetUnitsPerUsd, budgetLimit)
     } catch (_: IOException) {
       null
     } catch (_: RuntimeException) {
@@ -75,15 +89,18 @@ internal class OpenAiMappingTrial(private val directory: Path, private val sourc
   data class Grant(
     val id: UUID, val source: MappingInferenceSource, val expires: Instant, val directory: Path,
     val requestSha256: String?, val inputCeiling: Int, val inputRate: BigDecimal,
-    val outputRate: BigDecimal, val chfPerUsd: BigDecimal, val maxChf: BigDecimal
+    val outputRate: BigDecimal, val budgetUnitsPerUsd: BigDecimal, val budgetLimit: BigDecimal
   ) {
     fun cost(input: Int, output: Int): BigDecimal =
-      (inputRate * input.toBigDecimal() + outputRate * output.toBigDecimal()) * chfPerUsd.scaleByPowerOfTen(-6)
+      (inputRate * input.toBigDecimal() + outputRate * output.toBigDecimal()) * budgetUnitsPerUsd.scaleByPowerOfTen(-6)
+
+    val costCeiling: BigDecimal get() = cost(inputCeiling, 256)
 
     /** CREATE_NEW is exclusive across JVMs. Failure, crash or timeout never refunds the grant. */
     fun consume(wireBytes: Int, wireHash: String): Boolean {
-      if (Instant.now() >= expires || wireBytes <= 0 || wireBytes + 1024 > inputCeiling ||
-        (requestSha256 != null && wireHash != requestSha256) || cost(inputCeiling, 256) > maxChf) return false
+      if (Instant.now() >= expires || wireBytes !in 1..65_536 ||
+        (source != MappingInferenceSource.OPENAI_GLOBAL && wireBytes + 1024 > inputCeiling) ||
+        (requestSha256 != null && wireHash != requestSha256) || costCeiling > budgetLimit) return false
       return try {
         FileChannel.open(directory.resolve("$id.spent"), CREATE_NEW, WRITE, NOFOLLOW_LINKS).use { it.force(true) }
         true

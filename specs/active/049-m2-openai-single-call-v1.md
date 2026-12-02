@@ -6,7 +6,13 @@ Sur le dossier fictif de 048, le comptable demande une suggestion pour la ligne 
 
 Le POST existant renvoie le read-model v2 et, pour une tentative effectivement envoyée et tracée, deux en-têtes de provenance. La carte associe l’identifiant d’essai à la source déclarée par le serveur. Une suggestion porte ACCOUNT_LABEL et TARGET_TAXONOMY. Une abstention motivée porte ACCOUNT_LABEL seul. Le compte demeure libre jusqu’au PUT manuel du comptable.
 
+## Variante Global du 30 novembre 2026
+
+Les captures de Luis établissent que `ritomer-dev` est Global. Le mandat couvre la qualification locale du POST `https://api.openai.com/v1/chat/completions`, avec une clé factice et interception du transport. La carte affiche « OpenAI Global », « OpenAI Europe » ou « simulateur local » selon la source observée. L’UUID, la destination et l’empreinte du corps doivent concorder avant émission. Le budget Global est de 0,21 USD de crédits API. Avant émission, le serveur borne les 272 000 jetons entrants et les 256 sortants à 0,205152 USD au tarif Standard du modèle épinglé. Un budget insuffisant, un ancien mandat CHF ou un tarif manquant ou différent bloque l’envoi. Le reçu Global indique la devise USD, la borne et le coût estimé sur l’usage observé. Si l’usage ou le tarif de la réponse manque, le coût reste inconnu. Le corps SDK est limité séparément à 65 536 octets. Le budget de cette qualification est de 0 USD et zéro appel API fournisseur. `SENSITIVE_EXECUTION_AUTHORIZED=NO`.
+
 ## Vérifications
+
+Le seed local `m2-bank` initialise un import équilibré d'une seule ligne, `1000 — Local Bank CHF`, sans mouvement ni affectation. Cette ligne unique satisfait le contrôle de provenance du scénario. La qualification du 2 décembre 2026 porte sur le JAR corrigé, PostgreSQL 17.11 et le simulateur local. Un clic vers OpenAI Global exige une nouvelle autorisation liée au JAR corrigé.
 
 - Consommer un UUID d’autorisation par création exclusive d’un marqueur sur un disque persistant avant l’envoi. Deux POST concurrents, un timeout après réception et un redémarrage avec le même état laissent le compteur fournisseur à un. Une borne de coût inconnue ou excessive interdit l’envoi.
 - Éprouver sur 127.0.0.1 le vrai SDK, les deux issues, les dégradations, les refus d’accès, l’absence d’affectation et la relecture après choix humain. Le délai fournisseur est de 30 s et celui du seul POST navigateur de 35 s.

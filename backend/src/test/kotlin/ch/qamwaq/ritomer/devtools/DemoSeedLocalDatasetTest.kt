@@ -6,11 +6,12 @@ import org.junit.jupiter.api.Test
 
 class DemoSeedLocalDatasetTest {
   @Test
-  fun `M2 has one independent synthetic account ready for manual mapping`() {
+  fun `M2 has one balanced synthetic account ready for manual mapping`() {
     val folder = requireNotNull(DemoSeedLocalVariant.fromPropertyValue("m2-bank")).folderDataset
     assertThat(folder.closingFolderId).isNotEqualTo(DemoSeedLocalDataset.closingFolderId)
     assertThat(folder.balanceLines.single().accountCode).isEqualTo("1000")
     assertThat(folder.balanceLines.single().accountLabel).isEqualTo("Local Bank CHF")
+    assertThat(folder.totalDebit).isEqualByComparingTo(folder.totalCredit)
     assertThat(folder.manualMappings).isEmpty()
   }
 
