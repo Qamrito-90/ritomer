@@ -1,6 +1,8 @@
 package ch.qamwaq.ritomer.ai.infrastructure.openai
 
 import ch.qamwaq.ritomer.ai.access.MappingInferenceSource
+import ch.qamwaq.ritomer.ai.access.SimulationEvidence
+import ch.qamwaq.ritomer.ai.access.SimulationGrant
 import com.fasterxml.jackson.core.JsonFactory
 import com.fasterxml.jackson.core.StreamReadConstraints
 import com.fasterxml.jackson.core.StreamReadFeature
@@ -72,12 +74,38 @@ internal class OpenAiMappingTrial(private val directory: Path, private val sourc
         require(budgetLimit <= BigDecimal("0.10"))
         budgetUnitsPerUsd = decimal(row, "chfPerUsd")
       }
-      Grant(id, source, expires, directory, binding, inputLimit.intValue(), inputRate, outputRate, budgetUnitsPerUsd, budgetLimit)
+      val purpose = row.get("purpose")?.textValue()
+      require(!row.has("purpose") || (purpose == "M3" && source == MappingInferenceSource.SIMULATOR && binding != null))
+      Grant(id, source, expires, directory, binding, inputLimit.intValue(), inputRate, outputRate, budgetUnitsPerUsd, budgetLimit, purpose == "M3")
     } catch (_: IOException) {
       null
     } catch (_: RuntimeException) {
       null
     }
+  }
+
+  fun inspect(binding: SimulationGrant): SimulationEvidence {
+    val marker = directory.resolve("${binding.trialId}.spent")
+    val receipt = directory.resolve("${binding.trialId}.receipt.json")
+    if (source != MappingInferenceSource.SIMULATOR || !directory.isAbsolute || !Files.isDirectory(directory, NOFOLLOW_LINKS)) return SimulationEvidence.UNCERTAIN
+    if (Files.notExists(marker, NOFOLLOW_LINKS) && Files.notExists(receipt, NOFOLLOW_LINKS)) {
+      val grant = readGrant()
+      return if (grant != null && grant.missionOnly && grant.id == binding.trialId &&
+        grant.requestSha256 == binding.requestSha256) SimulationEvidence.UNUSED else SimulationEvidence.UNCERTAIN
+    }
+    if (!Files.isRegularFile(marker, NOFOLLOW_LINKS)) return SimulationEvidence.UNCERTAIN
+    if (Files.notExists(receipt, NOFOLLOW_LINKS)) return SimulationEvidence.CONSUMED
+    return try {
+      if (!Files.isRegularFile(receipt, NOFOLLOW_LINKS)) return SimulationEvidence.UNCERTAIN
+      val bytes = Files.newInputStream(receipt, NOFOLLOW_LINKS).use { it.readNBytes(8193) }
+      if (bytes.size > 8192) return SimulationEvidence.UNCERTAIN
+      val row = trialJson.readTree(bytes)
+      if (row != null && row.isObject && row.path("trialId").asText() == binding.trialId.toString() &&
+        row.path("source").asText() == source.name && row.path("requestSha256").asText() == binding.requestSha256 &&
+        row.path("result").asText() in setOf("Suggestion","Abstention","Invalid","Timeout","Unavailable")) {
+        SimulationEvidence.RECEIPT
+      } else SimulationEvidence.UNCERTAIN
+    } catch (_: IOException) { SimulationEvidence.UNCERTAIN }
   }
 
   private fun decimal(row: JsonNode, key: String): BigDecimal {
@@ -89,7 +117,7 @@ internal class OpenAiMappingTrial(private val directory: Path, private val sourc
   data class Grant(
     val id: UUID, val source: MappingInferenceSource, val expires: Instant, val directory: Path,
     val requestSha256: String?, val inputCeiling: Int, val inputRate: BigDecimal,
-    val outputRate: BigDecimal, val budgetUnitsPerUsd: BigDecimal, val budgetLimit: BigDecimal
+    val outputRate: BigDecimal, val budgetUnitsPerUsd: BigDecimal, val budgetLimit: BigDecimal, val missionOnly: Boolean = false
   ) {
     fun cost(input: Int, output: Int): BigDecimal =
       (inputRate * input.toBigDecimal() + outputRate * output.toBigDecimal()) * budgetUnitsPerUsd.scaleByPowerOfTen(-6)

@@ -23,7 +23,9 @@ import type {
 } from "../lib/api/mapping-suggestions-v2";
 import { deriveMappingSuggestionV2UserMessage, loadMappingSuggestionsV2ShellState, requestLocalMappingSuggestion } from "../lib/api/mapping-suggestions-v2";
 import type { ActiveTenant } from "../lib/api/me";
-import { isMappingLocalInferenceEnabled, isMappingSuggestionsV2LocalSimulationEnabled } from "../lib/local-feature-flags";
+import { isAgentMissionEnabled, isMappingLocalInferenceEnabled, isMappingSuggestionsV2LocalSimulationEnabled } from "../lib/local-feature-flags";
+import { captureSessionGuard } from "../lib/api/http";
+import { listMissions, startMission, decideMission, missionOpen, type MissionAction, type MissionView } from "../lib/api/agent-missions";
 
 export type AiMappingSuggestionReviewTarget = {
   code: string;
@@ -126,6 +128,9 @@ type DecisionAttempt = {
 export function AiMappingSuggestionsPanel({
   ...props
 }: AiMappingSuggestionsPanelProps) {
+  if (isAgentMissionEnabled() && props.closingFolderId === "00480000-0000-4000-8000-000000000004") {
+    return <AgentMissionPanel key={props.activeTenant.tenantId + props.closingFolderId} {...props} />;
+  }
   if (isMappingLocalInferenceEnabled() && props.closingFolderId === "00480000-0000-4000-8000-000000000004") {
     return <LocalInferencePanel key={`${props.activeTenant.tenantId}/${props.closingFolderId}/${props.suggestionsRefreshRequestId ?? 0}`} {...props} />;
   }
@@ -134,6 +139,127 @@ export function AiMappingSuggestionsPanel({
   }
 
   return <AiMappingSuggestionsV1Panel {...props} />;
+}
+
+const missionLabels = {
+  RUNNING: "Mission en cours", WAITING: "En attente de votre décision", AGREED: "Accord enregistré sans affectation",
+  REJECTED: "Proposition rejetée", CANCELLED: "Mission annulée", EXPIRED: "Délai de mission dépassé",
+  INTERRUPTED: "Étape interrompue", UNKNOWN_RESULT: "Inférence interrompue — résultat inconnu",
+  UNAVAILABLE: "Suggestion indisponible", STALE: "Contexte modifié depuis la proposition", ABSTAINED: "Aucune proposition"
+};
+const eventLabels: Record<string, string> = {
+  STARTED: "Lancement", READ_FREE_ACCOUNT_V1: "Lecture de la ligne libre · v1",
+  READ_TARGET_CATALOG_V1: "Lecture des rubriques admissibles · v1", SIMULATOR_RESERVED: "Autorisation du simulateur réservée",
+  AWAITING_DECISION: "Proposition enregistrée", AGREED: "Accord sans affectation", REJECTED: "Rejet",
+  CANCELLED: "Annulation", EXPIRED: "Expiration", STALE: "Contexte périmé", NO_SIMULATOR_GRANT: "Autorisation de simulation indisponible",
+  CONSUMED_NO_RECEIPT: "Autorisation consommée, reçu absent", RECEIPT_WITHOUT_DURABLE_RESULT: "Reçu retrouvé, proposition non enregistrée",
+  UNVERIFIED_CONSUMPTION: "Consommation indéterminée", INTERRUPTED_BEFORE_INFERENCE: "Arrêt avant l’inférence",
+  INTERRUPTED_BEFORE_CONSUMPTION: "Arrêt avant consommation", SIMULATOR_TIMEOUT: "Délai du simulateur dépassé"
+};
+function missionEventLabel(action: string) {
+  for (const [prefix, label] of [["EXPIRED_", "Expiration"], ["CANCELLED_", "Annulation"]]) {
+    if (action.startsWith(prefix)) {
+      const reason = action.slice(prefix.length);
+      return label + " · " + (eventLabels[reason] ?? reason) +
+        (reason === "INTERRUPTED_BEFORE_CONSUMPTION" ? "" : " · résultat inconnu");
+    }
+  }
+  return eventLabels[action] ?? action;
+}
+function AgentMissionPanel({ activeTenant, closingFolderId }: AiMappingSuggestionsPanelProps) {
+  const [views, setViews] = useState<MissionView[]>([]);
+  const [ready, setReady] = useState(false);
+  const [error, setError] = useState("");
+  const [reload, setReload] = useState(0);
+  const [starting, setStarting] = useState(false);
+  const [deciding, setDeciding] = useState(false);
+  const mounted = useRef(false);
+  const startLock = useRef(false);
+  const decisionLock = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  useEffect(() => {
+    let cancelled = false;
+    let timer: number;
+    const current = captureSessionGuard();
+    async function refresh() {
+      try {
+        const data = await listMissions(activeTenant, closingFolderId);
+        if (cancelled || !current()) return;
+        setViews(data);
+        setReady(true);
+        if (startLock.current || data.some(missionOpen)) timer = window.setTimeout(() => void refresh(), 1000);
+      } catch {
+        if (!cancelled && current()) {
+          setReady(false);
+          setViews([]);
+          setError("Suivi indisponible. Actualisez le suivi pour relire la mission.");
+        }
+      }
+    }
+    void refresh();
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [activeTenant, closingFolderId, reload]);
+
+  async function act(v?: MissionView, action?: MissionAction) {
+    const lock = v ? decisionLock : startLock;
+    if (lock.current) return;
+    lock.current = true;
+    const current = captureSessionGuard();
+    const busy = v ? setDeciding : setStarting;
+    busy(true);
+    setError("");
+    try {
+      if (v && action) await decideMission(activeTenant, closingFolderId, v, action);
+      else {
+        setReload(n => n + 1);
+        await startMission(activeTenant, closingFolderId, crypto.randomUUID());
+      }
+    } catch {
+      if (mounted.current && current()) setError("La demande n’a pas été confirmée. Vérifiez le dernier état de la mission.");
+    } finally {
+      lock.current = false;
+      if (mounted.current && current()) {
+        busy(false);
+        setReload(n => n + 1);
+      }
+    }
+  }
+  return <section className="grid gap-3 rounded-lg border p-4" aria-label="Mission pour le compte 1000">
+    <h4 className="text-lg font-semibold">Préparer une proposition pour le compte 1000</h4>
+    <Button type="button" disabled={!ready || starting || views.some(missionOpen)} onClick={() => void act()}>Lancer la mission</Button>
+    {error && <div role="status">{error} <Button type="button" onClick={() => { setError(""); setReload(n => n + 1); }}>Actualiser le suivi</Button></div>}
+    {views.map(v => {
+      const m = v.mission;
+      const p = m.proposal;
+      return <article key={m.id} aria-label={m.objective} className="grid min-w-0 gap-2 border-t pt-3">
+        <strong aria-live="polite">{missionLabels[m.status]}</strong>
+        {p && <MappingSuggestionsV2AccountCard inference item={{
+          schemaVersion: "mapping-suggestion-v2", scope: "ACCOUNT", outcome: "SUGGESTION", accountCode: m.scope.accountCode,
+          accountLabel: p.accountLabel, targetCode: p.targetCode, suggestionFingerprint: p.fingerprint, evidenceCodes: p.evidence,
+          explanationCode: "TARGET_SUPPORTED_BY_CANDIDATE_EVIDENCE", requiresHumanReview: true
+        }} selectableTargetByCode={new Map([[p.targetCode, { code: p.targetCode, label: p.targetLabel, selectable: true }]])} />}
+        {m.status === "WAITING" && <div className="flex flex-wrap gap-2">
+          <Button type="button" disabled={deciding} onClick={() => void act(v, "AGREE")}>Enregistrer mon accord sans affecter le compte</Button>
+          <Button type="button" disabled={deciding} onClick={() => void act(v, "REJECT")}>Rejeter la proposition</Button>
+        </div>}
+        {missionOpen(v) && <Button type="button" disabled={deciding} onClick={() => void act(v, "CANCEL")}>Annuler la mission</Button>}
+        <details><summary>Suivre la mission</summary>
+          <p className="break-all">Mission {m.id} · {activeTenant.tenantName} · compte {m.scope.accountCode}</p>
+          <p>{m.reads}/{m.maxReads} lectures · {m.attempts}/{m.maxAttempts} tentative réservée (simulateur local) · 0 USD externe</p>
+          <p>Échéance de démonstration : {new Date(m.deadline).toLocaleString("fr-CH")}</p>
+          {p && <p className="break-all">Proposition {p.id} · version {p.version}</p>}
+          <ol>{v.history.map(e => <li key={e.revision} className="break-words">
+            <time dateTime={e.at}>{new Date(e.at).toLocaleString("fr-CH")}</time> · {missionEventLabel(e.action)}
+            {" · "}{e.actorId ? `Comptable ${e.actorId}` : "Ritomer"}
+          </li>)}</ol>
+        </details>
+      </article>;
+    })}
+    {!views.some(v => v.mission.proposal) && <ManualMappingLink />}
+  </section>;
 }
 
 function LocalInferencePanel({

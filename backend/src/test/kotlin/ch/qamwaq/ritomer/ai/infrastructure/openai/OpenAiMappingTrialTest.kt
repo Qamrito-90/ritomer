@@ -15,6 +15,22 @@ class OpenAiMappingTrialTest {
   private val wireHash = digest("synthetic complete body".toByteArray())
   private fun trial() = OpenAiMappingTrial(directory, MappingInferenceSource.SIMULATOR)
 
+  @Test fun `missing mismatched and partial receipts cannot establish a result`() {
+    val id = armSimulatedTrial(directory,missionHash=wireHash)
+    val binding = ch.qamwaq.ritomer.ai.access.SimulationGrant(id,wireHash)
+    assertThat(trial().inspect(binding).name).isEqualTo("UNUSED")
+    val original = requireNotNull(trial().readGrant())
+    armSimulatedTrial(directory,missionHash=wireHash)
+    assertThat(trial().inspect(binding).name).isEqualTo("UNCERTAIN")
+    original.consume(32,wireHash)
+    assertThat(trial().inspect(binding).name).isEqualTo("CONSUMED")
+    val path = directory.resolve("$id.receipt.json")
+    Files.writeString(path,"{")
+    assertThat(trial().inspect(binding).name).isEqualTo("UNCERTAIN")
+    Files.writeString(path,"""{"trialId":"$id","source":"SIMULATOR","requestSha256":"wrong"}""")
+    assertThat(trial().inspect(binding).name).isEqualTo("UNCERTAIN")
+  }
+
   @Test fun singleConsumptionSurvivesConcurrentOwnersAndReopening() {
     armSimulatedTrial(directory)
     val gate = CountDownLatch(1)

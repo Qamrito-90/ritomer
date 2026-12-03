@@ -1,5 +1,37 @@
 # Runbook local-dev
 
+## 050 — Qualification locale sur PostgreSQL et dans le navigateur
+
+**Lot qualifié localement, livraison en attente sur `main`.** Le lot utilise une instance PostgreSQL 17 jetable sur IPv4 `127.0.0.1:15450`, base et rôle applicatif `ritomer_m3_050`. Le profil Spring exclusif est `local`. Le même Flyway et la même DataSource appliquent V1–V11 puis V12 au même historique. Le backend écoute sur 8080, Vite sur 5173, le simulateur M2 sur 18048. Au démarrage local ordinaire la fonctionnalité est désactivée et le schéma reste V11.
+
+### Épreuve courte de démarrage et d’arrêt
+
+Après l’expiration du premier scénario sur le cluster démarré, l’épreuve `M3-050-STARTUP-20261203` a vérifié le rôle et la base sur 15450, le simulateur sur 18048 et le backend sur 8080. Le runner a terminé en 59,1 s, cessation automatique comprise, avant le lancement de Vite et du navigateur.
+
+Le journal `stages.ndjson` indique la dernière étape commencée, son issue, les codes disponibles et les délais. Les sorties de processus y sont réduites à des compteurs et catégories expurgés. Après un timeout, le hook de fin poursuit les fermetures et contrôle les ports. Conserver les éléments de diagnostic si l’arrêt de la bonne instance ne peut être établi.
+
+### Résultat de la campagne métier du 3 décembre 2026
+
+La campagne `M3-050-BUSINESS-20261203` a qualifié les quatre issues et les trois interruptions ci-dessous, en une invocation Playwright. Le compte 1000 est resté libre. Le simulateur a observé six envois et produit cinq reçus. Coût fournisseur de 0 USD. Le hook a arrêté le cluster et libéré les quatre ports sans rattrapage.
+
+Les artefacts vérifiés sont le JAR Spring Boot, le JAR distinct contenant seulement la fixture de campagne et son simulateur, le test Playwright et sa configuration, le SQL de preuve, le frontend local et ses dépendances verrouillées. L'empreinte de la requête synthétique est capturée dans le test API sur le SDK M2 et fixée par le scénario Playwright. Le manifeste SHA-256 de la fiche locale identifie les octets ainsi que les exécutables Java, PostgreSQL, Node et Chrome retenus.
+
+L’autorisation de la campagne est consommée. Toute nouvelle exécution demande une décision distincte liée à l’empreinte du manifeste, aux commandes, à la cible et aux limites de nettoyage. La commande exécutée en mode `RITOMER_M3_MODE=business` depuis `C:\dev\ritomer\frontend` est `pnpm exec playwright test --config=e2e/m3/playwright.config.ts`. La fiche revue identifie le SHA-256 fourni dans `RITOMER_M3_CAMPAIGN_SHA256`. La présence d'un hash ne constitue pas une autorisation. Les ressources sont réservées au seul run dans `C:\dev\ritomer\out\m3-050-campaign`. Un répertoire ou un port déjà occupé interrompt la préparation. Les campagnes M1 fermées ne sont pas utilisées.
+
+Le test possède ses processus. Il initialise un cluster neuf en SCRAM avec deux identifiants éphémères, crée la base du rôle applicatif sans privilège d'administration, applique les migrations et le seed `m2-bank`. `initdb` reçoit un fichier privé éphémère, supprimé dès sa sortie. Les autres transmissions se limitent aux processus concernés. Les ACL Windows restreignent le répertoire de campagne au compte courant et au système. Le harnais conserve les reçus et preuves expurgées, arrête ses processus et retire uniquement le sous-répertoire vérifié de son cluster après cessation. En cas d'échec de cessation ou d'identité, conserver les ressources pour décision sur la reprise.
+
+| Essai | Observation exigée |
+|---|---|
+| Rejet, annulation | Issue et auteur persistés, une transition terminale, compte libre après rechargement. |
+| Expiration | Fermer le navigateur en attente, observer EXPIRED sur PostgreSQL avant réouverture ; le compte reste libre. |
+| Accord | Redémarrer avant l'échéance, se reconnecter avec le même comptable, retrouver la même proposition, enregistrer l'accord sans affectation. Relire auteur, proposition et version dans la carte et dans PostgreSQL. |
+| Avant consommation | Réservation durable, arrêt avant SDK, 0 envoi, aucun marqueur ni reçu ; interruption explicite. |
+| Après consommation | Le simulateur retient sa réponse après réception, marqueur présent, aucun reçu ; 1 envoi et résultat inconnu. |
+| Après reçu | Arrêt avant validation de la proposition dans PostgreSQL ; 1 envoi, reçu corrélé, résultat métier inconnu. |
+
+Pour chaque coupure, le premier redémarrage a inscrit la cause terminale, le second a retrouvé le même résultat SQL et le même historique. Les compteurs d’envoi sont restés stables. Le délai de deux minutes concerne cette démonstration.
+
+
 ## 049 — Essai à usage unique
 
 Reprendre la session locale M1, le seed `m2-bank`, le POST et le panneau du lot 048. La carte affiche la source et l’identifiant opaque renvoyés par le backend. Le double clic reste bloqué côté écran. Le serveur n’appelle le SDK que pour le compte libre prévu, après les contrôles d’accès et de provenance.

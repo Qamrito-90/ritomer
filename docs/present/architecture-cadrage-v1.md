@@ -53,6 +53,7 @@ réelles de cette route ont été acquises lors de la reprise TLS. B39 a vérifi
 ## Trajectoire architecture approuvee, non livree
 
 - M3 cible dans le monolithe un kernel agentique borne et un registre d'outils interne type, versionne, tenant-scoped, audite et MCP-adaptable. Les outils restent read-only par defaut et toute mutation passe par confirmation humaine puis commande metier deterministe.
+- Le lot local 050 ajoute un module missions isolé, un journal durable, deux outils en lecture et une migration réservée à la base jetable de démonstration. La campagne locale a vérifié V1 à V12 dans le même historique Flyway et la persistance après redémarrage. La livraison sur `main` est en attente.
 - M4 cible le Mapping Assistant comme premier slice IA-native sur le kernel M3 ; il ne reprend pas le rail 042.
 - La preparation MCP commence par les ports, schemas et le registre interne en M2/M3. Le runtime `Model Context Protocol` est cible en M6, client-first ; un serveur Ritomer n'est envisage que pour un besoin de client externe reel et prouve.
 - Cette trajectoire n'introduit dans M0 ni nouveau module runtime, ni microservice, ni GraphQL, ni RLS generalisee, ni nouveau deploiement.

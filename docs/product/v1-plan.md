@@ -16,9 +16,9 @@ NEXT_MILESTONE=M3_AGENTIC_KERNEL_V1
 CRITICAL_PATH=M0_TO_M5
 FIRST_AI_NATIVE_VERTICAL_SLICE=MAPPING_ASSISTANT_AGENT
 
-ACTIVE_SPEC=AUCUNE
-ACTIVE_SPEC_ID=AUCUN
-ACTIVE_SPEC_COUNT=0
+ACTIVE_SPEC=050-m3-agent-missions-v1
+ACTIVE_SPEC_ID=050
+ACTIVE_SPEC_COUNT=1
 SPEC_046=DONE
 SPEC_047=DONE
 SPEC_048=DONE_LOCAL_SIMULATOR
@@ -37,7 +37,7 @@ M1_1D_DELIVERED=YES
 
 M0 a synchronisé les documents vivants et borné le checker 042 à ses responsabilités historiques. 046 a livré la fondation locale M1.1. La spécification [047](../../specs/done/047-shared-oidc-session-v1.md) est terminée. La PR #130 a livré le socle OIDC/JDBC et la [PR #131](https://github.com/Qamrito-90/ritomer/pull/131) a intégré le complément qualifié par B39 en non-production, après vérification du repos et de l’arrêt. M1 est terminé dans la portée définie ci-dessous.
 
-M2 est terminé dans le périmètre du dossier synthétique qualifié. M3 est le prochain jalon à cadrer. Aucune spec n’est active.
+M2 est terminé dans le périmètre du dossier synthétique qualifié. La [spec 050](../../specs/active/050-m3-agent-missions-v1.md) est active. Le lot M3 est qualifié localement sur PostgreSQL et dans le navigateur. Sa livraison sur `main` est en attente.
 
 Les états de review, delivery, merge, décision owner et autorisation vivent uniquement dans les Evidence Packs, la pull request et les records spécialisés.
 
@@ -110,7 +110,7 @@ HUMAN_CONFIRMATION_BEFORE_MUTATION=YES
 DIRECT_MODEL_DATABASE_ACCESS=NO
 ```
 
-048 et 049 utilisent le SDK Java officiel derrière le même port interne. Le registre d’outils typé et adaptable à MCP relève du cadrage de M3.
+048 et 049 utilisent le SDK Java officiel derrière le même port interne. Le lot local M3 a qualifié les deux outils de lecture du registre. Le runtime MCP reste prévu en M6.
 
 ### Model Context Protocol
 

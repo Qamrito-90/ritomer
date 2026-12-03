@@ -37,7 +37,7 @@ Il ne remplace ni la vision UX, ni le playbook UX, ni la source de verite UI. Il
 
 - Le portefeuille est l’accueil de M1. Le comptable y reconnaît son entreprise et son rôle, ouvre un dossier autorisé, reprend un point de revue, revient au portefeuille et se déconnecte. La page Paramètres et la mémorisation du dernier dossier sont reportées. Voir le [bilan de M1](../product/v1-plan.md#bilan-de-m1).
 - En developpement local, le kernel B et le coordinator C remplacent uniquement le passage par l'IdP externe. Ils ne contournent jamais les autorisations serveur et utilisent des utilisateurs synthetiques, memberships, roles et tenants existants ; l’environnement interne partagé de M1.2 utilise Google OIDC.
-- Les patterns agentiques detailles restent futurs : kernel et registre d'outils en M3, puis Mapping Assistant comme premier slice IA-native en M4. Sur le dossier synthétique de M2, la carte affiche la provenance de la suggestion. Le comptable conserve la décision d’affectation. [Bilan de M2](../product/v1-plan.md#bilan-de-m2)
+- La carte de 050 intègre le suivi, les preuves et l’accord sans affectation sur le dossier synthétique. La campagne locale a retrouvé la proposition, sa version et la décision dans la carte après rechargement. La livraison sur `main` est en attente. Le Mapping Assistant métier relève de M4. Sur le dossier synthétique de M2, la carte affiche la provenance de la suggestion. Le comptable conserve la décision d’affectation. [Bilan de M2](../product/v1-plan.md#bilan-de-m2)
 - Les signatures UX durables restent le workbench financier, la clarte sous pression, le contexte tenant/dossier et une IA verifiable, modifiable, rejetable et tracable.
 
 ## Ce qui est explicitement hors scope maintenant

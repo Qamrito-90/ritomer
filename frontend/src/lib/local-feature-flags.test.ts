@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { isMappingLocalInferenceEnabled, isMappingSuggestionsV2LocalSimulationEnabled } from "./local-feature-flags";
+import { isAgentMissionEnabled, isMappingLocalInferenceEnabled, isMappingSuggestionsV2LocalSimulationEnabled } from "./local-feature-flags";
 
 describe("local feature flags", () => {
+  it("requires the local mission opt-in in development", () => {
+    expect(isAgentMissionEnabled({ DEV: true })).toBe(false);
+    expect(isAgentMissionEnabled({ DEV: false, VITE_RITOMER_AGENT_MISSIONS: "true" })).toBe(false);
+    expect(isAgentMissionEnabled({ DEV: true, VITE_RITOMER_AGENT_MISSIONS: "true" })).toBe(true);
+  });
   it("exposes the local inference action only in explicitly enabled DEV sessions", () => {
     expect(isMappingLocalInferenceEnabled({ DEV: true })).toBe(false);
     expect(isMappingLocalInferenceEnabled({ DEV: false, VITE_RITOMER_MAPPING_LOCAL_INFERENCE: "true" })).toBe(false);
