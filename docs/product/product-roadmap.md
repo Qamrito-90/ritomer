@@ -32,7 +32,7 @@ Le `pack final` actuel reste un export audit-ready non statutaire soumis à revu
 | `DOCUMENTED_NOT_IMPLEMENTED` | Cible de production Cloud Run/Cloud SQL, passerelle et suivi des coûts IA généralisés, MCP client/serveur et préparation design-partner. | La documentation ne vaut ni runtime, ni autorisation, ni preuve d'exploitation. |
 | `NOT_STARTED` | Site public, bêta externe, support et production opérable. | Aucun de ces sujets n'est livré ou engagé par M0. |
 
-Le socle IA de M2 est qualifié sur données synthétiques. La [spec 050](../../specs/active/050-m3-agent-missions-v1.md) est active. Le lot M3 est qualifié localement. Sa livraison sur `main` est en attente.
+M3 est terminé sur le dossier synthétique de M2. La [spec 050](../../specs/done/050-m3-agent-missions-v1.md) est archivée et aucune spec n’est active. Le prochain jalon à cadrer est M4, le Mapping Assistant.
 
 ## 3. Séquence canonique
 
@@ -89,7 +89,7 @@ Le chemin critique produit s'arrête à l'alpha interne stable M5. M6 reste hors
 
 ### M3 — Agentic Kernel V1
 
-**Lot 050 qualifié localement, livraison en attente.** La campagne du 3 décembre 2026 a vérifié les quatre issues de la mission et les trois interruptions du raccord M2 sur données synthétiques.
+**Terminé dans le périmètre synthétique.** La [PR #138](https://github.com/Qamrito-90/ritomer/pull/138) a livré le noyau sur `main`. La campagne du 3 décembre 2026 a vérifié les quatre issues de la mission et les trois interruptions du raccord M2 sur simulateur. [Bilan de M3](v1-plan.md#bilan-de-m3)
 
 - **Outcome :** objectifs, runs, étapes, outils, budgets, approbations et audit sont persistés et lisibles.
 - **Démo de sortie :** un run borné appelle des outils read-only, passe en attente d'approbation, accepte le rejet, le cancel et le timeout, puis expose son historique.
