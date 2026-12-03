@@ -1,0 +1,176 @@
+openapi: 3.1.0
+info:
+  title: Ritomer local agent missions
+  version: 1.0.0
+  description: One synthetic account, ACCOUNTANT browser session and SIMULATOR only. No operation writes an accounting mapping.
+security:
+  - session: []
+paths:
+  /api/closing-folders/{folder}/accounts/{account}/missions:
+    parameters:
+      - $ref: '#/components/parameters/folder'
+      - $ref: '#/components/parameters/account'
+      - $ref: '#/components/parameters/tenant'
+    get:
+      operationId: listAgentMissions
+      summary: Read missions newest first, including their ordered history
+      responses:
+        '200':
+          description: Current tenant-scoped result. Cache-Control no-store.
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/View' } }
+        '400': { description: 'Malformed command or tenant selector.' }
+        '401': { description: 'Authenticated session required.' }
+        '403': { description: 'Role, membership, session or CSRF denied.' }
+        '404': { description: 'Unknown resource in this actor and tenant context.' }
+    post:
+      operationId: startAgentMission
+      summary: Launch the bounded goal or read back the same mission ID
+      parameters:
+        - $ref: '#/components/parameters/csrf'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Start' }
+      responses:
+        '200':
+          description: Current tenant-scoped result. Cache-Control no-store.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/View' }
+        '400': { description: 'Malformed command or tenant selector.' }
+        '401': { description: 'Authenticated session required.' }
+        '403': { description: 'Role, membership, session or CSRF denied.' }
+        '404': { description: 'Unknown resource in this actor and tenant context.' }
+        '409': { description: 'Conflicting active run, stale version, expired run or inapplicable decision.' }
+  /api/closing-folders/{folder}/accounts/{account}/missions/{id}:
+    parameters:
+      - $ref: '#/components/parameters/folder'
+      - $ref: '#/components/parameters/account'
+      - $ref: '#/components/parameters/tenant'
+      - $ref: '#/components/parameters/id'
+    get:
+      operationId: getAgentMission
+      summary: Read one durable mission
+      responses:
+        '200':
+          description: Current tenant-scoped result. Cache-Control no-store.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/View' }
+        '400': { description: 'Malformed command or tenant selector.' }
+        '401': { description: 'Authenticated session required.' }
+        '403': { description: 'Role, membership, session or CSRF denied.' }
+        '404': { description: 'Unknown resource in this actor and tenant context.' }
+  /api/closing-folders/{folder}/accounts/{account}/missions/{id}/decisions:
+    parameters:
+      - $ref: '#/components/parameters/folder'
+      - $ref: '#/components/parameters/account'
+      - $ref: '#/components/parameters/tenant'
+      - $ref: '#/components/parameters/id'
+    post:
+      operationId: decideAgentMission
+      summary: Record agreement without assignment, rejection or cancellation
+      parameters:
+        - $ref: '#/components/parameters/csrf'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Decision' }
+      responses:
+        '200':
+          description: Current tenant-scoped result. Cache-Control no-store.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/View' }
+        '400': { description: 'Malformed command or tenant selector.' }
+        '401': { description: 'Authenticated session required.' }
+        '403': { description: 'Role, membership, session or CSRF denied.' }
+        '404': { description: 'Unknown resource in this actor and tenant context.' }
+        '409': { description: 'Conflicting active run, stale version, expired run or inapplicable decision.' }
+components:
+  securitySchemes:
+    session: { type: apiKey, in: cookie, name: __Host-ritomer-session }
+  parameters:
+    folder: { name: folder, in: path, required: true, schema: { type: string, format: uuid } }
+    account: { name: account, in: path, required: true, schema: { type: string, const: '1000' } }
+    id: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    tenant: { name: X-Tenant-Id, in: header, required: true, schema: { type: string, format: uuid } }
+    csrf: { name: X-CSRF-TOKEN, in: header, required: true, schema: { type: string } }
+  schemas:
+    Start:
+      type: object
+      required: [missionId]
+      properties:
+        missionId: { type: string, format: uuid, description: Caller-generated idempotent launch ID scoped to the authenticated run. }
+    Decision:
+      type: object
+      required: [action, revision]
+      properties:
+        action: { enum: [AGREE, REJECT, CANCEL] }
+        revision: { type: integer, minimum: 1 }
+        proposalId: { type: [string, 'null'], format: uuid }
+        proposalVersion: { type: [integer, 'null'], minimum: 1 }
+      description: Send the exact displayed proposal and revision. In-flight cancellation may have no proposal. Replaying an identical successful command returns the terminal view.
+    Scope:
+      type: object
+      required: [tenantId, folderId, actorId, accountCode, role]
+      properties:
+        tenantId: { type: string, format: uuid }
+        folderId: { type: string, format: uuid }
+        actorId: { type: string, format: uuid }
+        accountCode: { const: '1000' }
+        role: { const: ACCOUNTANT }
+    Proposal:
+      type: object
+      required: [id, version, fingerprint, accountLabel, targetCode, targetLabel, evidence, importVersion, taxonomyVersion, taxonomyHash]
+      properties:
+        id: { type: string, format: uuid }
+        version: { type: integer, const: 1 }
+        fingerprint: { type: string, pattern: '^[a-f0-9]{64}$' }
+        accountLabel: { type: string }
+        targetCode: { type: string }
+        targetLabel: { type: string }
+        evidence: { type: array, minItems: 2, maxItems: 2, uniqueItems: true, items: { enum: [ACCOUNT_LABEL, TARGET_TAXONOMY] } }
+        importVersion: { type: integer }
+        taxonomyVersion: { type: integer }
+        taxonomyHash: { type: string, pattern: '^[a-f0-9]{64}$' }
+    Mission:
+      type: object
+      required: [id, scope, objective, status, revision, startedAt, deadline, reads, maxReads, attempts, maxAttempts, externalBudgetUsd, externalSpentUsd]
+      properties:
+        id: { type: string, format: uuid }
+        scope: { $ref: '#/components/schemas/Scope' }
+        objective: { type: string }
+        status: { enum: [RUNNING, WAITING, AGREED, REJECTED, CANCELLED, EXPIRED, INTERRUPTED, UNKNOWN_RESULT, UNAVAILABLE, STALE, ABSTAINED] }
+        revision: { type: integer, minimum: 1 }
+        startedAt: { type: string, format: date-time }
+        deadline: { type: string, format: date-time }
+        reads: { type: integer, minimum: 0, maximum: 2 }
+        maxReads: { const: 2 }
+        attempts: { type: integer, minimum: 0, maximum: 1, description: Reservations including an interrupted attempt. }
+        maxAttempts: { const: 1 }
+        externalBudgetUsd: { const: 0 }
+        externalSpentUsd: { const: 0 }
+        trialId: { type: string, format: uuid }
+        requestSha256: { type: string, pattern: '^[a-f0-9]{64}$' }
+        proposal: { $ref: '#/components/schemas/Proposal' }
+    Event:
+      type: object
+      required: [revision, at, action]
+      properties:
+        revision: { type: integer, minimum: 1 }
+        at: { type: string, format: date-time }
+        action: { type: string }
+        actorId: { type: string, format: uuid, description: Present for human actions. }
+        proposalId: { type: string, format: uuid }
+        proposalVersion: { type: integer, minimum: 1 }
+    View:
+      type: object
+      required: [mission, history]
+      properties:
+        mission: { $ref: '#/components/schemas/Mission' }
+        history: { type: array, items: { $ref: '#/components/schemas/Event' } }

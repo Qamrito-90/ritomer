@@ -13,6 +13,46 @@ const ACTIVE_TENANT = {
 
 const CLOSING_FOLDER_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 
+it("records agreement on the displayed version and rereads the mission on remount without a mapping write", async () => {
+  vi.stubEnv("VITE_RITOMER_AGENT_MISSIONS", "true");
+  const folder = "00480000-0000-4000-8000-000000000004";
+  const id = "11111111-1111-4111-8111-111111111110";
+  const author = "036a0000-0000-4000-8000-000000000002";
+  const proposalId = "22222222-2222-4222-8222-222222222222";
+  const at = "2026-12-02T15:16:16Z";
+  let agreed = false;
+  function snapshot() {
+    const initial = { revision: 1, at, action: "AWAITING_DECISION", proposalId, proposalVersion: 1 };
+    return { mission: { id, scope: { tenantId: ACTIVE_TENANT.tenantId, folderId: folder, actorId: author, role: "ACCOUNTANT", accountCode: "1000" },
+      status: agreed ? "AGREED" : "WAITING", objective: "Préparer", startedAt: at, deadline: "2026-12-02T15:18:16Z",
+      reads: 2, maxReads: 2, attempts: 1, maxAttempts: 1, externalBudgetUsd: 0, externalSpentUsd: 0, revision: agreed ? 2 : 1,
+      proposal: { id: proposalId, version: 1, fingerprint: "a".repeat(64), accountLabel: "Local Bank CHF", targetCode: "CASH", targetLabel: "Cash",
+        evidence: ["ACCOUNT_LABEL", "TARGET_TAXONOMY"], importVersion: 1, taxonomyVersion: 2, taxonomyHash: "b".repeat(64) } },
+      history: agreed ? [initial, { ...initial, revision: 2, action: "AGREED", actorId: author }] : [initial] };
+  }
+  const transport = vi.fn<typeof fetch>(async (url, options) => {
+    if (options?.method === "GET") return Response.json([snapshot()]);
+    expect(String(url)).toMatch(new RegExp(id + "/decisions$"));
+    expect(JSON.parse(String(options?.body))).toEqual({ action: "AGREE", revision: 1, proposalId, proposalVersion: 1 });
+    agreed = true;
+    return Response.json(snapshot());
+  });
+  vi.stubGlobal("fetch", transport);
+  try {
+    const card = <AiMappingSuggestionsPanel activeTenant={ACTIVE_TENANT} closingFolderId={folder} />;
+    const first = render(card);
+    await userEvent.click(await screen.findByRole("button", { name: "Enregistrer mon accord sans affecter le compte" }));
+    expect(await screen.findByText("Accord enregistré sans affectation")).toBeInTheDocument();
+    first.unmount();
+    render(card);
+    expect(await screen.findByText("Accord enregistré sans affectation")).toBeInTheDocument();
+    await userEvent.click(screen.getByText("Suivre la mission"));
+    expect(screen.getByText(new RegExp(proposalId))).toBeVisible();
+    expect(screen.getByText(new RegExp(author))).toBeVisible();
+    expect(transport.mock.calls.filter(([, options]) => options?.method !== "GET")).toHaveLength(1);
+  } finally { vi.unstubAllEnvs(); vi.unstubAllGlobals(); }
+});
+
 const READY_MAPPING_SUGGESTIONS: MappingSuggestionsReadModel = {
   state: "READY",
   closingFolderId: CLOSING_FOLDER_ID,

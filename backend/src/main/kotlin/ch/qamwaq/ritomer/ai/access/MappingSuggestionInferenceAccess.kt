@@ -29,6 +29,17 @@ data class MappingInferenceAttempt(
   val trialId: java.util.UUID? = null
 )
 
+/** Local operator authorization. The identifier stays outside the SDK payload. */
+data class SimulationGrant(val trialId: java.util.UUID, val requestSha256: String)
+
+enum class SimulationEvidence { UNUSED, CONSUMED, RECEIPT, UNCERTAIN }
+
+interface MissionSimulationAccess {
+  fun currentGrant(): SimulationGrant?
+  fun inspect(grant: SimulationGrant): SimulationEvidence
+  fun simulate(input: MappingInferenceInput, grant: SimulationGrant, dispatch: (() -> Boolean) -> Boolean): MappingInferenceAttempt
+}
+
 fun interface MappingSuggestionInferenceAccess {
   fun infer(input: MappingInferenceInput): MappingInferenceAttempt
 }

@@ -9,7 +9,7 @@ Il ne remplace ni la vision IA, ni le playbook IA, ni les contrats et garde-fous
 ## Ce qui est vrai maintenant
 
 - Le produit est AI-ready, mais pas encore AI-native dans le runtime.
-- M1 a livré le parcours authentifié du comptable. M2 a atteint son résultat sur le dossier synthétique qualifié. Aucune spec n’est active. M3 est le prochain jalon à cadrer. [Bilan de M2](../product/v1-plan.md#bilan-de-m2)
+- M1 a livré le parcours authentifié du comptable. M2 a atteint son résultat sur le dossier synthétique qualifié. La mission 050 à deux lectures et une seule tentative simulée est qualifiée localement sur PostgreSQL et dans le navigateur. Sa livraison sur `main` est en attente. [Bilan de M2](../product/v1-plan.md#bilan-de-m2)
 - Ce cadrage ne constitue aucune autorisation. Les etats de review, delivery, merge, decision owner et autorisation vivent uniquement dans les Evidence Packs, la pull request et les records specialises.
 - Le coeur metier reste deterministe, tenant-scoped, audit-ready et utilisable sans IA.
 - `030` livre une capacite de mapping assiste no-provider, evidence-first et human-in-the-loop.
@@ -49,7 +49,7 @@ Il ne remplace ni la vision IA, ni le playbook IA, ni les contrats et garde-fous
 - service IA dedie obligatoire dans la V1 courante
 - redaction IA runtime d'une annexe
 - activation permanente d’un service IA externe ou nouvel envoi au fournisseur sur l’autorisation consommée de 049
-- agent runtime, runtime MCP, second provider actif ou orchestration multi-agentes dans le present
+- runtime MCP, second fournisseur actif et orchestration multi-agentes
 - decision automatique ou approbation par IA d'un acte comptable, reglementaire ou financier
 
 ## Decisions non negociables du present

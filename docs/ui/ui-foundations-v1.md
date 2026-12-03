@@ -246,6 +246,8 @@ Contient :
 - preuves
 - actions accepter / modifier / rejeter
 
+Sur la carte locale M3, « Suivre la mission » ouvre les étapes, la consommation, l’échéance de démonstration, la proposition versionnée et l’auteur de la décision. L’action « Enregistrer mon accord sans affecter le compte » clôt la revue. Au rechargement, le suivi relit le serveur. Une issue inconnue reste visible et le tableau conserve le classement manuel.
+
 #### Evidence Block
 Contient :
 - source

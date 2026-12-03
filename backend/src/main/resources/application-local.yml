@@ -9,6 +9,9 @@ spring:
     password: ${SPRING_DATASOURCE_PASSWORD:ritomer}
 
 ritomer:
+  missions:
+    enabled: false
+    demo-duration: PT2M
   ai:
     mapping-local-inference:
       enabled: false

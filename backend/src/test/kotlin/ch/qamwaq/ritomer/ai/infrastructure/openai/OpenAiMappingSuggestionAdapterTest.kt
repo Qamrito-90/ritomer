@@ -15,21 +15,22 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 
 /** Synthetic operator input; each new UUID represents a distinct test authorization. */
-fun armSimulatedTrial(directory: java.nio.file.Path, maxChf: String = "0.10"): java.util.UUID {
+fun armSimulatedTrial(directory: java.nio.file.Path, maxChf: String = "0.10", missionHash: String? = null): java.util.UUID {
   val id = java.util.UUID.randomUUID()
   val today = java.time.LocalDate.now(java.time.ZoneOffset.UTC)
   val grant = mapOf("trialId" to id.toString(), "source" to "SIMULATOR",
     "expiresAt" to java.time.Instant.now().plusSeconds(3600).toString(),
     "tariffDate" to today.toString(), "exchangeDate" to today.toString(),
     "inputTokenCeiling" to 8192, "inputUsdPerMillion" to "0.825", "outputUsdPerMillion" to "4.95",
-    "chfPerUsd" to "1.0", "maxChf" to maxChf)
+    "chfPerUsd" to "1.0", "maxChf" to maxChf) + if (missionHash == null) emptyMap() else mapOf("purpose" to "M3", "requestSha256" to missionHash)
   java.nio.file.Files.write(directory.resolve("authorization.json"), ObjectMapper().writeValueAsBytes(grant))
   return id
 }
 
 /** Test peer for the actual SDK HTTP transport. Never receives a real credential. */
 class LocalMappingSimulator(
-  private val server: HttpServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+  private val server: HttpServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0),
+  private val onReceived: (String, String) -> Unit = { _, _ -> }
 ) : AutoCloseable {
   private val mapper = ObjectMapper()
   val destinations = CopyOnWriteArrayList<String>()
@@ -50,6 +51,7 @@ class LocalMappingSimulator(
         trialIds.add(it.requestHeaders.getFirst("X-Client-Request-Id") ?: "missing")
         wireHashes.add(digest(bytesReceived))
         requests.add(request)
+        onReceived(it.requestHeaders.getFirst("X-Client-Request-Id") ?: "missing", digest(bytesReceived))
         val scenarioNow = scenario
         if (scenarioNow == "redirect") {
           it.responseHeaders.set("Location", "http://127.0.0.1:$port/v1/chat/completions")
@@ -136,6 +138,23 @@ class OpenAiMappingSuggestionAdapterTest {
   private val candidates = listOf(MappingInferenceCandidate("TEST.FIRST", "First test category"),
     MappingInferenceCandidate("TEST.SECOND", "Second test category"))
   private val input = MappingInferenceInput("1000", "Local Bank CHF", candidates)
+
+  @Test fun `mission grant binds exact request purpose UUID and local receipt`() {
+    infer()
+    val hash = simulator.wireHashes.single()
+    armSimulatedTrial(state,missionHash=hash)
+    val first = requireNotNull(adapter.currentGrant())
+    armSimulatedTrial(state,missionHash=hash)
+    val second = requireNotNull(adapter.currentGrant())
+    assertThat(adapter.simulate(input,first) { consume -> consume() }.trialId).isNull()
+    assertThat(adapter.infer(input).trialId).isNull()
+    assertThat(adapter.simulate(input,second) { false }.trialId).isNull()
+    assertThat(simulator.requests).hasSize(1)
+    assertThat(adapter.simulate(input,second) { consume -> consume() }.trialId).isEqualTo(second.trialId)
+    assertThat(adapter.inspect(second).name).isEqualTo("RECEIPT")
+    assertThat(adapter.simulate(input,second) { consume -> consume() }.trialId).isNull()
+    assertThat(simulator.requests).hasSize(2)
+  }
 
   @AfterEach fun close() {
     simulator.close()

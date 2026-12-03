@@ -6,6 +6,9 @@ import ch.qamwaq.ritomer.ai.access.MappingInferenceInput
 import ch.qamwaq.ritomer.ai.access.MappingInferenceResult
 import ch.qamwaq.ritomer.ai.access.MappingInferenceSource
 import ch.qamwaq.ritomer.ai.access.MappingSuggestionInferenceAccess
+import ch.qamwaq.ritomer.ai.access.MissionSimulationAccess
+import ch.qamwaq.ritomer.ai.access.SimulationEvidence
+import ch.qamwaq.ritomer.ai.access.SimulationGrant
 import com.fasterxml.jackson.core.JsonProcessingException
 import com.fasterxml.jackson.databind.JsonNode
 import com.openai.client.okhttp.OpenAIOkHttpClient
@@ -47,7 +50,7 @@ class OpenAiMappingSuggestionAdapter(
   @Value("\${ritomer.ai.mapping-local-inference.state-directory:}") stateDirectory: String,
   @Value("\${ritomer.ai.mapping-local-inference.real-enabled:false}") realEnabled: Boolean,
   @Value("\${ritomer.ai.mapping-local-inference.real-destination:OPENAI_EU}") realDestination: MappingInferenceSource = MappingInferenceSource.OPENAI_EU
-) : MappingSuggestionInferenceAccess {
+) : MappingSuggestionInferenceAccess, MissionSimulationAccess {
   private val source = if (realEnabled) realDestination else MappingInferenceSource.SIMULATOR
   private val trial = OpenAiMappingTrial(Path.of(stateDirectory), source)
   private val endpoint = when (source) {
@@ -91,9 +94,24 @@ class OpenAiMappingSuggestionAdapter(
     return ReportedUsage(input, output).takeIf { it.total == count("total_tokens") }
   }
 
-  override fun infer(input: MappingInferenceInput): MappingInferenceAttempt {
+  override fun currentGrant(): SimulationGrant? {
+    if (source != MappingInferenceSource.SIMULATOR) return null
+    val grant = trial.readGrant()?.takeIf { it.missionOnly } ?: return null
+    return SimulationGrant(grant.id, requireNotNull(grant.requestSha256)).takeIf { inspect(it) == SimulationEvidence.UNUSED }
+  }
+
+  override fun inspect(grant: SimulationGrant) = trial.inspect(grant)
+
+  override fun simulate(input: MappingInferenceInput, grant: SimulationGrant, dispatch: (() -> Boolean) -> Boolean) =
+    attempt(input, grant, dispatch)
+
+  override fun infer(input: MappingInferenceInput) = attempt(input, null) { consume -> consume() }
+
+  private fun attempt(input: MappingInferenceInput, binding: SimulationGrant?, dispatch: (() -> Boolean) -> Boolean): MappingInferenceAttempt {
     val unavailable = MappingInferenceAttempt(MappingInferenceResult.Unavailable)
     val grant = trial.readGrant() ?: return unavailable
+    if (grant.missionOnly != (binding != null) || (binding != null &&
+        (source != MappingInferenceSource.SIMULATOR || grant.id != binding.trialId || grant.requestSha256 != binding.requestSha256))) return unavailable
     val params = ChatCompletionCreateParams.builder().model(MODEL).store(false).maxCompletionTokens(MAX_OUTPUT_TOKENS)
       .serviceTier(ChatCompletionCreateParams.ServiceTier.DEFAULT)
       .addSystemMessage(prompt).addUserMessage(mapper.writeValueAsString(input)).responseFormat(format).build()
@@ -116,7 +134,7 @@ class OpenAiMappingSuggestionAdapter(
         val bytes = Buffer().use { buffer -> serialized.writeTo(buffer); buffer.readByteArray() }
         val hash = digest(bytes)
         if (original.method != "POST" || original.url.toString() != "$endpoint/chat/completions" ||
-          !grant.consume(bytes.size, hash)) throw Refused()
+          !dispatch { grant.consume(bytes.size, hash) }) throw Refused()
         val outbound = original.newBuilder().header("X-Client-Request-Id", grant.id.toString())
         if (source != MappingInferenceSource.SIMULATOR) {
           val key = System.getenv("RITOMER_OPENAI_TRIAL_KEY")?.takeIf { it.isNotBlank() } ?: throw Refused()

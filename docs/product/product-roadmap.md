@@ -30,9 +30,9 @@ Le `pack final` actuel reste un export audit-ready non statutaire soumis à revu
 | `QUALIFIED_NONPRODUCTION` | [047](../../specs/done/047-shared-oidc-session-v1.md) Done. La [PR #131](https://github.com/Qamrito-90/ritomer/pull/131) a livré la connexion Google et les sessions partagées sur Cloud Run et Cloud SQL. | B39 couvre deux tenants synthétiques en environnement interne. |
 | `LOCAL_OR_SYNTHETIC_ONLY` | M2 livré sur `main`. Après la qualification sur simulateur, le comptable a obtenu une suggestion réelle d’OpenAI Global pour le compte fictif 1000 et a gardé la décision d’affectation. [Bilan de M2](v1-plan.md#bilan-de-m2) | Un essai autorisé, désormais consommé. Accès réel désactivé par défaut. |
 | `DOCUMENTED_NOT_IMPLEMENTED` | Cible de production Cloud Run/Cloud SQL, passerelle et suivi des coûts IA généralisés, MCP client/serveur et préparation design-partner. | La documentation ne vaut ni runtime, ni autorisation, ni preuve d'exploitation. |
-| `NOT_STARTED` | Goal/run agentique, registre d'outils exécutable, site public, bêta externe, support et production opérable. | Aucun de ces sujets n'est livré ou engagé par M0. |
+| `NOT_STARTED` | Site public, bêta externe, support et production opérable. | Aucun de ces sujets n'est livré ou engagé par M0. |
 
-Le socle IA de M2 est qualifié sur données synthétiques. Le prochain jalon à cadrer est M3. Aucune spec n’est active.
+Le socle IA de M2 est qualifié sur données synthétiques. La [spec 050](../../specs/active/050-m3-agent-missions-v1.md) est active. Le lot M3 est qualifié localement. Sa livraison sur `main` est en attente.
 
 ## 3. Séquence canonique
 
@@ -89,7 +89,7 @@ Le chemin critique produit s'arrête à l'alpha interne stable M5. M6 reste hors
 
 ### M3 — Agentic Kernel V1
 
-**Prochain jalon à cadrer.** Aucune spec M3 n’est ouverte.
+**Lot 050 qualifié localement, livraison en attente.** La campagne du 3 décembre 2026 a vérifié les quatre issues de la mission et les trois interruptions du raccord M2 sur données synthétiques.
 
 - **Outcome :** objectifs, runs, étapes, outils, budgets, approbations et audit sont persistés et lisibles.
 - **Démo de sortie :** un run borné appelle des outils read-only, passe en attente d'approbation, accepte le rejet, le cancel et le timeout, puis expose son historique.

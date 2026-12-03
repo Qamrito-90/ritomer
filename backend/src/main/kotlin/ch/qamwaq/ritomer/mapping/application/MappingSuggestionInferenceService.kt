@@ -1,7 +1,7 @@
 package ch.qamwaq.ritomer.mapping.application
 
 import ch.qamwaq.ritomer.ai.access.MappingInferenceAttempt
-import ch.qamwaq.ritomer.ai.access.MappingInferenceCandidate
+import ch.qamwaq.ritomer.mapping.access.currentMissionCatalog
 import ch.qamwaq.ritomer.ai.access.MappingInferenceInput
 import ch.qamwaq.ritomer.ai.access.MappingInferenceResult
 import ch.qamwaq.ritomer.ai.access.MappingSuggestionInferenceAccess
@@ -32,10 +32,7 @@ class MappingSuggestionInferenceService(
   fun request(access: TenantAccessContext, folderId: UUID, accountCode: String): MappingInferenceResponse {
     if ("ACCOUNTANT" !in access.effectiveRoles) throw AccessDeniedException("Accountant role required.")
     val folder = folders.getRequired(access.tenantId, folderId)
-    val candidates = catalog.all().filter { it.selectable && !it.deprecated && it.granularity == ManualMappingTargetGranularity.LEAF }
-      .map { MappingInferenceCandidate(it.code, it.label) }.sortedBy { it.code }
-    val version = catalog.taxonomyVersion()
-    val hash = sha256Hex(candidates.joinToString("\n", prefix = "v$version\n") { "${it.code}\t${it.label}" })
+    val (version, hash, candidates) = currentMissionCatalog(catalog)
     fun response(item: MappingSuggestionV2Item, importVersion: Int? = null, attempt: MappingInferenceAttempt? = null) =
       MappingInferenceResponse(MappingSuggestionsV2ReadModel(MAPPING_SUGGESTION_V2_SCHEMA_VERSION, folderId, importVersion, version, hash, listOf(item)), attempt)
     val blocked = MappingSuggestionV2Transformer.policyBlock(MappingSuggestionV2PolicyBlockCode.OUTSIDE_ALLOWLIST_OR_PROVENANCE)
