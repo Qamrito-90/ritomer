@@ -16,4 +16,4 @@ Une transaction réserve l'UUID et l'empreinte d'une autorisation M3 en source S
 | Échéance atteinte | EXPIRED, avec observation de consommation pour une inférence interrompue. |
 | État terminal | Aucun changement, même en présence d'une réponse tardive. |
 
-Le démarrage de démonstration possède un seul processus backend sur la base et les marqueurs privés pendant toute la campagne. L'arrêt du service interrompt le traitement. Toute nouvelle tentative exige une nouvelle mission explicite et une nouvelle autorisation de simulateur. La campagne M3-050-BUSINESS-20261203 a qualifié ce comportement localement sur PostgreSQL. La livraison sur `main` est en attente.
+Le démarrage de démonstration possède un seul processus backend sur la base et les marqueurs privés pendant toute la campagne. L'arrêt du service interrompt le traitement. Toute nouvelle tentative exige une nouvelle mission explicite et une nouvelle autorisation de simulateur. La campagne M3-050-BUSINESS-20261203 a qualifié ce comportement localement sur PostgreSQL. La [PR #138](https://github.com/Qamrito-90/ritomer/pull/138) a livré ce lot sur `main`.

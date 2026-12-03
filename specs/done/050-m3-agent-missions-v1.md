@@ -1,6 +1,8 @@
 # 050 — Missions locales de préparation du mapping
 
-**Active. Lot qualifié localement, livraison en attente sur `main`.** La campagne `M3-050-BUSINESS-20261203` du 3 décembre 2026 a qualifié les sept cas du lot M3-050-LOCAL-20261202 sur PostgreSQL et dans le navigateur. Le CPO a validé cette qualification locale (ON AVANCE, 10/10).
+**Terminée et archivée.** La [PR #138](https://github.com/Qamrito-90/ritomer/pull/138) a livré le lot sur `main` dans le périmètre du dossier synthétique. [Bilan de M3](../../docs/product/v1-plan.md#bilan-de-m3)
+
+La campagne `M3-050-BUSINESS-20261203` du 3 décembre 2026 a qualifié les sept cas du lot M3-050-LOCAL-20261202 sur PostgreSQL et dans le navigateur. Le CPO a validé cette qualification locale (ON AVANCE, 10/10).
 
 Le comptable du tenant et du dossier synthétiques M2 lance la préparation du compte 1000 depuis la carte. Ritomer journalise deux lectures versionnées (ligne libre et catalogue admissible), réserve au plus une inférence sur simulateur, puis propose une revue sourcée. L'accord porte sur la version affichée. Accord, rejet, annulation et expiration laissent le compte sans affectation. La consultation retrouve le journal durable.
 

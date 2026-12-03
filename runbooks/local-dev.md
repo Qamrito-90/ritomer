@@ -2,7 +2,7 @@
 
 ## 050 — Qualification locale sur PostgreSQL et dans le navigateur
 
-**Lot qualifié localement, livraison en attente sur `main`.** Le lot utilise une instance PostgreSQL 17 jetable sur IPv4 `127.0.0.1:15450`, base et rôle applicatif `ritomer_m3_050`. Le profil Spring exclusif est `local`. Le même Flyway et la même DataSource appliquent V1–V11 puis V12 au même historique. Le backend écoute sur 8080, Vite sur 5173, le simulateur M2 sur 18048. Au démarrage local ordinaire la fonctionnalité est désactivée et le schéma reste V11.
+**Lot livré sur `main` par la [PR #138](https://github.com/Qamrito-90/ritomer/pull/138) et qualifié sur dossier synthétique.** Le lot utilise une instance PostgreSQL 17 jetable sur IPv4 `127.0.0.1:15450`, base et rôle applicatif `ritomer_m3_050`. Le profil Spring exclusif est `local`. Le même Flyway et la même DataSource appliquent V1–V11 puis V12 au même historique. Le backend écoute sur 8080, Vite sur 5173, le simulateur M2 sur 18048. Au démarrage local ordinaire la fonctionnalité est désactivée et le schéma reste V11.
 
 ### Épreuve courte de démarrage et d’arrêt
 

@@ -59,7 +59,9 @@ LOCAL_DEV_MUST_USE_REAL_SYNTHETIC_USERS_MEMBERSHIPS_ROLES_AND_TENANTS=YES
 SHARED_INTERNAL_ENVIRONMENT_REQUIRES_REAL_OIDC=YES
 ```
 
-Le mode local/test simplifie l'entrée seulement. La fondation M1.1 locale est livrée, D par la [PR #127](https://github.com/Qamrito-90/ritomer/pull/127). La preuve intégrée de candidate-05 reste datée du 03.10.2026, avec les limites de la [spec 046](specs/done/046-authenticated-session-foundation-v1.md). Memberships, rôles, contrôles serveur et isolation tenant restent effectifs. M1 est terminé pour le [parcours du comptable](docs/product/v1-plan.md#bilan-de-m1), avec M1.2 qualifiée en non-production. La [spec 050](specs/active/050-m3-agent-missions-v1.md) est active. Le lot M3 est qualifié localement sur PostgreSQL et dans le navigateur. Sa livraison sur `main` est en attente.
+Le mode local/test simplifie l'entrée seulement. La fondation M1.1 locale est livrée, D par la [PR #127](https://github.com/Qamrito-90/ritomer/pull/127). La preuve intégrée de candidate-05 reste datée du 03.10.2026, avec les limites de la [spec 046](specs/done/046-authenticated-session-foundation-v1.md). Memberships, rôles, contrôles serveur et isolation tenant restent effectifs. M1 est terminé pour le [parcours du comptable](docs/product/v1-plan.md#bilan-de-m1), avec M1.2 qualifiée en non-production.
+
+M3 est terminé dans le périmètre du dossier synthétique. Depuis la carte, le comptable peut enregistrer sa décision et relire l’historique de la mission. Son accord laisse le compte libre. La [spec 050](specs/done/050-m3-agent-missions-v1.md) est archivée. Aucune spec n’est active. M4, le Mapping Assistant, est le prochain jalon à cadrer. [Bilan de M3](docs/product/v1-plan.md#bilan-de-m3)
 
 ### IA, agent et MCP
 

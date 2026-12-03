@@ -12,17 +12,19 @@ La roadmap canonique M0–M8 vit dans `docs/product/product-roadmap.md`. Ce plan
 M0_STATUS=DONE_CANONICAL_ROADMAP_REBASELINE
 M1_STATUS=DONE
 M2_STATUS=DONE_SYNTHETIC_SCOPE
-NEXT_MILESTONE=M3_AGENTIC_KERNEL_V1
+M3_STATUS=DONE_SYNTHETIC_SCOPE
+NEXT_MILESTONE=M4_MAPPING_ASSISTANT_AGENT
 CRITICAL_PATH=M0_TO_M5
 FIRST_AI_NATIVE_VERTICAL_SLICE=MAPPING_ASSISTANT_AGENT
 
-ACTIVE_SPEC=050-m3-agent-missions-v1
-ACTIVE_SPEC_ID=050
-ACTIVE_SPEC_COUNT=1
+ACTIVE_SPEC=AUCUNE
+ACTIVE_SPEC_ID=AUCUN
+ACTIVE_SPEC_COUNT=0
 SPEC_046=DONE
 SPEC_047=DONE
 SPEC_048=DONE_LOCAL_SIMULATOR
 SPEC_049=DONE
+SPEC_050=DONE
 M1_1A_SCOPE=BACKEND_AUTH_TENANT_FOUNDATION_WITH_CORRECTIVE_M8
 M1_1A_IMPLEMENTED=YES
 M1_1_FINAL_OUTCOME_DELIVERED=YES
@@ -37,7 +39,7 @@ M1_1D_DELIVERED=YES
 
 M0 a synchronisé les documents vivants et borné le checker 042 à ses responsabilités historiques. 046 a livré la fondation locale M1.1. La spécification [047](../../specs/done/047-shared-oidc-session-v1.md) est terminée. La PR #130 a livré le socle OIDC/JDBC et la [PR #131](https://github.com/Qamrito-90/ritomer/pull/131) a intégré le complément qualifié par B39 en non-production, après vérification du repos et de l’arrêt. M1 est terminé dans la portée définie ci-dessous.
 
-M2 est terminé dans le périmètre du dossier synthétique qualifié. La [spec 050](../../specs/active/050-m3-agent-missions-v1.md) est active. Le lot M3 est qualifié localement sur PostgreSQL et dans le navigateur. Sa livraison sur `main` est en attente.
+M2 et M3 sont terminés dans le périmètre du dossier synthétique qualifié. La [spec 050](../../specs/done/050-m3-agent-missions-v1.md) est archivée. Aucune spec n’est active. M4, le Mapping Assistant, est le prochain jalon à cadrer.
 
 Les états de review, delivery, merge, décision owner et autorisation vivent uniquement dans les Evidence Packs, la pull request et les records spécialisés.
 
@@ -64,6 +66,14 @@ Les [règles d’autorité et d’audit de 046](../../specs/done/046-authenticat
 | Décision humaine et mode dégradé | Sur simulateur, IA désactivée, délai dépassé et sortie invalide donnent un état explicite et permettent l’affectation manuelle. Lors de l’essai réel, le compte est resté libre après la suggestion. Luis a choisi la rubrique, puis l’affectation a été relue après rechargement dans Ritomer et dans PostgreSQL. [Qualification de 048](../../specs/done/048-m2-local-mapping-suggestion-v1.md#résultat-et-critères) · [Parcours simulés de 049](https://github.com/Qamrito-90/ritomer/pull/135) · [Décision du comptable](../../specs/done/049-m2-openai-single-call-v1.md#essai-réel-du-2-décembre-2026) |
 
 La PR 136 a livré 049 sur `main` au squash `07a5937a4021fa8514606262d81c152306966bee`. Les deux CI post-fusion ont réussi sur ce commit. L’autorisation de l’essai réel est consommée et l’accès réel reste désactivé par défaut. [CI backend](https://github.com/Qamrito-90/ritomer/actions/runs/46864378119) · [CI frontend](https://github.com/Qamrito-90/ritomer/actions/runs/46864378460)
+
+## Bilan de M3
+
+- **Mission bornée et traçable.** Depuis la carte du compte synthétique 1000, le comptable lance une mission. PostgreSQL conserve son objectif, ses étapes, deux lectures, le budget d’une tentative simulée au plus, l’échéance et l’historique. [Spec 050 archivée](../../specs/done/050-m3-agent-missions-v1.md)
+- **Décision humaine.** Le serveur lie la décision au tenant, au dossier, au compte, à l’acteur, à son rôle, à la mission et à la version de la proposition. La campagne du 3 décembre 2026 a vérifié le rejet, l’annulation, l’expiration navigateur fermé et l’accord sans affectation. L’attente a survécu au redémarrage. Après l’accord, la carte et PostgreSQL ont restitué la décision, son auteur et la version de la proposition. Le compte 1000 est resté libre. [Résultats de la campagne métier](../../runbooks/local-dev.md#résultat-de-la-campagne-métier-du-3-décembre-2026)
+- **Interruption et reprise.** Pour chacune des trois coupures du raccord M2, le premier redémarrage a inscrit la cause et le second a retrouvé le même historique. Aucun envoi supplémentaire au simulateur. Avant consommation, la mission est interrompue. Après consommation, avec ou sans reçu, le résultat reste inconnu si la proposition n’a pas été enregistrée. [États de reprise](../../contracts/db/agent-missions-v1.md)
+
+La [PR #138](https://github.com/Qamrito-90/ritomer/pull/138) a livré 050 sur `main` au squash `9222f5aaa9794f934bcfe6bc6ee06517d9b4f5b1`. Les deux CI post-fusion ont réussi sur ce SHA. Les sept cas et les six redémarrages ont été qualifiés localement sur PostgreSQL et dans le navigateur avec le simulateur M2, pour 0 USD fournisseur. [CI backend](https://github.com/Qamrito-90/ritomer/actions/runs/47090994951) · [CI frontend](https://github.com/Qamrito-90/ritomer/actions/runs/47090995165)
 
 ## Outcome M1.1 local accompli — fondation de session
 
@@ -195,6 +205,7 @@ M7 attend une alpha M5 stable, des captures réelles, un slice IA-native fonctio
 - `specs/done/046-authenticated-session-foundation-v1.md` — fondation de session M1.1 locale/synthétique accomplie ; classement Done proposé par ce candidat documentaire, publication restant à autoriser séparément.
 - [048](../../specs/done/048-m2-local-mapping-suggestion-v1.md) — parcours du comptable qualifié sur simulateur local et livré par la [PR nº 134](https://github.com/Qamrito-90/ritomer/pull/134).
 - [049](../../specs/done/049-m2-openai-single-call-v1.md) — appel unique OpenAI Global sur dossier synthétique, livré par la [PR nº 136](https://github.com/Qamrito-90/ritomer/pull/136).
+- [050](../../specs/done/050-m3-agent-missions-v1.md) — mission bornée et décision humaine persistée sur dossier synthétique. [Bilan de M3](#bilan-de-m3)
 
 ### État de M1.2 après livraison de 047
 
