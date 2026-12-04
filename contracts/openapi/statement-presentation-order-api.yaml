@@ -1,0 +1,50 @@
+openapi: 3.1.1
+info:
+  title: Ordre des rubriques
+  version: 0.1.0-candidate
+paths:
+  /api/closing-folders/{folder}/presentation-order:
+    put:
+      operationId: saveStatementPresentationOrder
+      parameters:
+        - {in: header, name: X-Tenant-Id, required: true, schema: {type: string, format: uuid}}
+        - {in: path, name: folder, required: true, schema: {type: string, format: uuid}}
+      security:
+        - cookieSession: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content: {application/json: {schema: { $ref: "#/components/schemas/OrderCommand" }}}
+      responses:
+        '200':
+          description: Résultat pour le contexte authentifié.
+          content: {application/json: {schema: { $ref: "#/components/schemas/Order" }}}
+        '400': {description: 'INVALID_TENANT_HEADER, AMBIGUOUS_CREDENTIALS or REQUEST_REJECTED.'}
+        '401': {description: 'Authentication required or SESSION_EXPIRED.'}
+        '403': {description: 'ACCESS_DENIED, ACCESS_REVOKED or CSRF_REJECTED.'}
+        '404': {description: 'Objet inconnu dans le périmètre autorisé.'}
+        '409': {description: 'Conflit de version, droits métier ou intention.'}
+components:
+  securitySchemes:
+    cookieSession: { type: apiKey, in: cookie, name: __Host-ritomer-session }
+    csrfToken: { type: apiKey, in: header, name: X-CSRF-TOKEN }
+    bearerAuth: { type: http, scheme: bearer }
+  schemas:
+    OrderCommand:
+      type: object
+      required: [parent, expectedRevision, importVersion, taxonomyVersion, codes]
+      properties:
+        parent: {type: string}
+        expectedRevision: {type: integer}
+        importVersion: {type: integer}
+        taxonomyVersion: {type: integer}
+        codes: {type: array, items: {type: string}, uniqueItems: true}
+    Order:
+      type: object
+      required: [parent, revision, taxonomyVersion, codes]
+      properties:
+        parent: {type: string}
+        revision: {type: integer}
+        taxonomyVersion: {type: integer}
+        codes: {type: array, items: {type: string}}

@@ -55,7 +55,11 @@ data class StructuredFinancialStatementsResponse(
   val blockers: List<StructuredFinancialBlockerResponse>,
   val nextAction: StructuredFinancialNextActionResponse?,
   val balanceSheet: StructuredBalanceSheetResponse?,
-  val incomeStatement: StructuredIncomeStatementResponse?
+  val incomeStatement: StructuredIncomeStatementResponse?,
+  @get:com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+  val journalRevision: Long? = null,
+  @get:com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) val comparison:ch.qamwaq.ritomer.financials.access.StatementComparison?=null,
+  @get:com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) val presentationRevisions:Map<String,Int>?=null
 )
 
 data class StructuredFinancialCoverageResponse(
@@ -124,6 +128,7 @@ private fun ClosingStructuredFinancialStatements.toResponse(): StructuredFinanci
     isStatutory = isStatutory,
     taxonomyVersion = taxonomyVersion,
     latestImportVersion = latestImportVersion,
+    journalRevision = journalRevision, comparison=comparison,presentationRevisions=presentationRevisions,
     coverage = coverage.toResponse(),
     blockers = blockers.map { it.toResponse() },
     nextAction = nextAction?.toResponse(),

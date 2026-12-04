@@ -1,6 +1,7 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { mayLeaveWorkspace } from "./dossier-view-preferences";
 import { WorkpapersPanel } from "./workpapers-panel";
 import {
   downloadWorkpaperDocument,
@@ -1958,7 +1959,7 @@ describe("workpapers panel", () => {
     await user.type(within(card).getByLabelText("Note de justification"), "  Saved locally  ");
     await user.click(within(card).getByRole("button", { name: "Enregistrer la justification" }));
 
-    expect(await screen.findByText("justification enregistree avec succes")).toBeInTheDocument();
+    expect(await screen.findByText("Envoi accepté, version enregistrée à relire.")).toBeInTheDocument();
     expect(
       await screen.findByText("rafraichissement justifications impossible")
     ).toBeInTheDocument();
@@ -1974,7 +1975,7 @@ describe("workpapers panel", () => {
           target: { files: [createUploadFile("first.pdf"), createUploadFile("second.pdf")] }
         });
       },
-      text: "un seul fichier est autorise"
+      text: "origine de la piece requise"
     },
     {
       label: "disallowed MIME with allowed extension",
@@ -2061,6 +2062,86 @@ describe("workpapers panel", () => {
     }
     expect(mockedUpload).not.toHaveBeenCalled();
     expect(mockedLoadWorkpapers).not.toHaveBeenCalled();
+  });
+
+  it.each(["modifiée","absente"])("retains the correction when the accepted PUT is followed by a different read (%s)", async disposition => {
+    const anchorCode = "BS.ASSET.CURRENT_SECTION";
+    const item = createCurrentItem({anchorCode,workpaper:createWorkpaperDetails({status:"CHANGES_REQUESTED",noteText:"Première version"})});
+    const latest = createCurrentItem({anchorCode,workpaper:createWorkpaperDetails({status:"DRAFT",noteText:"Version tierce"})});
+    mockedUpsert.mockResolvedValue({kind:"success"});
+    mockedLoadWorkpapers.mockResolvedValue(createReadyState(createWorkpapersModel({items:disposition==="absente"?[]:[latest]})));
+    renderPanel({initialState:createReadyState(createWorkpapersModel({items:[item]}))});
+    const card = within(getWorkpaperCard(anchorCode));
+    fireEvent.change(card.getByLabelText("Note de justification"),{target:{value:"Ma correction"}});
+    await userEvent.click(card.getByRole("button",{name:"Enregistrer la justification"}));
+    expect(await screen.findByText("La version relue diffère de votre envoi. Votre texte local est conservé pour comparaison.")).toBeVisible();
+    expect(screen.queryByText("justification enregistree avec succes")).toBeNull();
+    expect(screen.getByText("Texte local · Ma correction")).toBeVisible();
+    expect(mockedUpsert).toHaveBeenCalledTimes(1);
+  });
+
+  it("guards a local note during parent loading and keeps a pending upload exclusive across a refresh", async () => {
+    const anchorCode = "ASSET.A";
+    const item = createCurrentItem({anchorCode, workpaper:createWorkpaperDetails({status:"CHANGES_REQUESTED",noteText:"Note initiale"})});
+    const ready = createReadyState(createWorkpapersModel({items:[item]}));
+    const props = {activeTenant:ACTIVE_TENANT, closingFolder:CLOSING_FOLDER, closingFolderId:CLOSING_FOLDER.id,
+      effectiveRoles:["ACCOUNTANT"] as EffectiveRolesHint, onReloaded:vi.fn()};
+    let finishUpload!: (result:UploadWorkpaperDocumentState)=>void;
+    mockedUpload.mockReturnValue(new Promise(resolve=>{finishUpload=resolve;}));
+    mockedLoadWorkpapers.mockResolvedValue(ready);
+    const ask = vi.spyOn(window,"confirm").mockReturnValue(false);
+    const {rerender} = render(<WorkpapersPanel {...props} initialState={ready}/>);
+    const fields = within(getWorkpaperCard(anchorCode));
+    fireEvent.change(fields.getByLabelText("Note de justification"),{target:{value:"Correction en cours"}});
+    fireEvent.change(fields.getByLabelText("Fichier justificatif"),{target:{files:[createUploadFile()]}});
+    fireEvent.change(fields.getByLabelText("Origine de la piece"),{target:{value:"Banque"}});
+    fireEvent.click(fields.getByRole("button",{name:"Ajouter la piece"}));
+    expect(mockedUpload).toHaveBeenCalledTimes(1);
+    rerender(<WorkpapersPanel {...props} initialState={{kind:"loading"}} refreshEpoch={1}/>);
+    expect(mayLeaveWorkspace()).toBe(false);
+    expect(ask).toHaveBeenCalledOnce();
+    rerender(<WorkpapersPanel {...props} activeTenant={{...ACTIVE_TENANT}} initialState={ready} refreshEpoch={2}/>);
+    const refreshed = within(getWorkpaperCard(anchorCode));
+    expect(refreshed.getByLabelText("Note de justification")).toHaveValue("Correction en cours");
+    const add = refreshed.getByRole("button",{name:"Ajouter la piece"});
+    expect(add).toBeDisabled();
+    fireEvent.click(add);
+    expect(mockedUpload).toHaveBeenCalledTimes(1);
+    await act(async()=>finishUpload({kind:"success"}));
+    expect(props.onReloaded).toHaveBeenCalledOnce();
+    expect(refreshed.getByLabelText("Note de justification")).toHaveValue("Correction en cours");
+    expect(mockedUpsert).not.toHaveBeenCalled();
+  });
+
+  it("preserves independent correction drafts across upload and compares the new basis before saving", async () => {
+    const makeItem = (code:string, note:string, hash:string) => ({
+      ...createCurrentItem({anchorCode:code,anchorLabel:code,workpaper:createWorkpaperDetails({status:"CHANGES_REQUESTED",noteText:note})}),
+      currentBasis:hash.repeat(64)
+    });
+    const first = makeItem("ASSET.A","Note A","a"), second = makeItem("ASSET.B","Note B","b");
+    const updated = {...first,currentBasis:"c".repeat(64),documents:[createDocument()]};
+    mockedUpload.mockResolvedValue({kind:"success"});
+    mockedLoadWorkpapers.mockResolvedValue(createReadyState(createWorkpapersModel({items:[updated,second]})));
+    renderPanel({initialState:createReadyState(createWorkpapersModel({items:[first,second]}))});
+    const a = within(getWorkpaperCard("ASSET.A")), b = within(getWorkpaperCard("ASSET.B"));
+    fireEvent.change(a.getByLabelText("Note de justification"),{target:{value:"Correction A"}});
+    fireEvent.change(b.getByLabelText("Note de justification"),{target:{value:"Correction B"}});
+    fireEvent.change(a.getByLabelText("Fichier justificatif"),{target:{files:[createUploadFile()]}});
+    fireEvent.change(a.getByLabelText("Origine de la piece"),{target:{value:"Source A"}});
+    await userEvent.click(a.getByRole("button",{name:"Ajouter la piece"}));
+    expect(await screen.findByText("Piece ajoutee avec succes")).toBeVisible();
+    expect(a.getByLabelText("Note de justification")).toHaveValue("Correction A");
+    expect(b.getByLabelText("Note de justification")).toHaveValue("Correction B");
+    expect(mockedUpsert).not.toHaveBeenCalled();
+    expect(a.getByRole("button",{name:"Comparer mon texte à la version relue"})).toBeVisible();
+    const conflict = screen.getByRole("region",{name:"Conflit de justification · ASSET.A"});
+    expect(within(conflict).getByText("Texte relu · Note A")).toBeVisible();
+    mockedUpsert.mockResolvedValue({kind:"success"});
+    const saved = {...updated,workpaper:createWorkpaperDetails({status:"DRAFT",noteText:"Correction A"})};
+    mockedLoadWorkpapers.mockResolvedValue(createReadyState(createWorkpapersModel({items:[saved,second]})));
+    await userEvent.click(within(conflict).getByRole("button",{name:"Enregistrer la justification sur la version relue"}));
+    expect(mockedUpsert).toHaveBeenCalledWith(CLOSING_FOLDER.id,ACTIVE_TENANT,expect.objectContaining({noteText:"Correction A",expectedBasis:updated.currentBasis}));
+    expect(b.getByLabelText("Note de justification")).toHaveValue("Correction B");
   });
 
   it("does not emit any upload request on file or metadata changes, then refreshes only local workpapers after a valid upload success", async () => {

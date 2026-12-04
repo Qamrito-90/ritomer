@@ -47,3 +47,5 @@ class RepositoryBalanceImportAccess(
     )
   }
 }
+
+fun interface ImportMonetaryUnitAccess { fun read(tenant:UUID,folder:UUID,version:Int):String? }

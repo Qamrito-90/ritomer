@@ -1,0 +1,161 @@
+openapi: 3.1.1
+info:
+  title: Revue globale et révisions
+  version: 0.1.0-candidate
+paths:
+  /api/closing-folders/{folder}/review:
+    get:
+      operationId: getClosingReview
+      parameters:
+        - {in: header, name: X-Tenant-Id, required: true, schema: {type: string, format: uuid}}
+        - {in: path, name: folder, required: true, schema: {type: string, format: uuid}}
+      security:
+        - cookieSession: []
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Résultat pour le contexte authentifié.
+          content: {application/json: {schema: { $ref: "#/components/schemas/ReviewState" }}}
+        '400': {description: 'INVALID_TENANT_HEADER, AMBIGUOUS_CREDENTIALS or REQUEST_REJECTED.'}
+        '401': {description: 'Authentication required or SESSION_EXPIRED.'}
+        '403': {description: 'ACCESS_DENIED, ACCESS_REVOKED or CSRF_REJECTED.'}
+        '404': {description: 'Objet inconnu dans le périmètre autorisé.'}
+        '409': {description: 'Conflit de version, droits métier ou intention.'}
+    post:
+      operationId: concludeClosingReview
+      parameters:
+        - {in: header, name: X-Tenant-Id, required: true, schema: {type: string, format: uuid}}
+        - {in: path, name: folder, required: true, schema: {type: string, format: uuid}}
+      security:
+        - cookieSession: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content: {application/json: {schema: { $ref: "#/components/schemas/ConclusionCommand" }}}
+      responses:
+        '200':
+          description: Résultat pour le contexte authentifié.
+          content: {application/json: {schema: { $ref: "#/components/schemas/Conclusion" }}}
+        '400': {description: 'INVALID_TENANT_HEADER, AMBIGUOUS_CREDENTIALS or REQUEST_REJECTED.'}
+        '401': {description: 'Authentication required or SESSION_EXPIRED.'}
+        '403': {description: 'ACCESS_DENIED, ACCESS_REVOKED or CSRF_REJECTED.'}
+        '404': {description: 'Objet inconnu dans le périmètre autorisé.'}
+        '409': {description: 'Conflit de version, droits métier ou intention.'}
+  /api/closing-folders/{folder}/review/corrections:
+    post:
+      operationId: resolveHistoricalCorrection
+      parameters:
+        - {in: header, name: X-Tenant-Id, required: true, schema: {type: string, format: uuid}}
+        - {in: path, name: folder, required: true, schema: {type: string, format: uuid}}
+      security:
+        - cookieSession: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content: {application/json: {schema: { $ref: "#/components/schemas/ResolveCorrection" }}}
+      responses:
+        '200':
+          description: Résultat pour le contexte authentifié.
+          content: {application/json: {schema: { $ref: "#/components/schemas/CorrectionResolution" }}}
+        '400': {description: 'INVALID_TENANT_HEADER, AMBIGUOUS_CREDENTIALS or REQUEST_REJECTED.'}
+        '401': {description: 'Authentication required or SESSION_EXPIRED.'}
+        '403': {description: 'ACCESS_DENIED, ACCESS_REVOKED or CSRF_REJECTED.'}
+        '404': {description: 'Objet inconnu dans le périmètre autorisé.'}
+        '409': {description: 'Conflit de version, droits métier ou intention.'}
+  /api/closing-folders/{folder}/revisions:
+    get:
+      operationId: listClosingRevisions
+      parameters:
+        - {in: header, name: X-Tenant-Id, required: true, schema: {type: string, format: uuid}}
+        - {in: path, name: folder, required: true, schema: {type: string, format: uuid}}
+      security:
+        - cookieSession: []
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Résultat pour le contexte authentifié.
+          content: {application/json: {schema: {type: array, items: { $ref: "#/components/schemas/Revision" }}}}
+        '400': {description: 'INVALID_TENANT_HEADER, AMBIGUOUS_CREDENTIALS or REQUEST_REJECTED.'}
+        '401': {description: 'Authentication required or SESSION_EXPIRED.'}
+        '403': {description: 'ACCESS_DENIED, ACCESS_REVOKED or CSRF_REJECTED.'}
+        '404': {description: 'Objet inconnu dans le périmètre autorisé.'}
+        '409': {description: 'Conflit de version, droits métier ou intention.'}
+    post:
+      operationId: openClosingRevision
+      parameters:
+        - {in: header, name: X-Tenant-Id, required: true, schema: {type: string, format: uuid}}
+        - {in: path, name: folder, required: true, schema: {type: string, format: uuid}}
+      security:
+        - cookieSession: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content: {application/json: {schema: { $ref: "#/components/schemas/RevisionCommand" }}}
+      responses:
+        '200':
+          description: Résultat pour le contexte authentifié.
+          content: {application/json: {schema: { $ref: "#/components/schemas/Revision" }}}
+        '400': {description: 'INVALID_TENANT_HEADER, AMBIGUOUS_CREDENTIALS or REQUEST_REJECTED.'}
+        '401': {description: 'Authentication required or SESSION_EXPIRED.'}
+        '403': {description: 'ACCESS_DENIED, ACCESS_REVOKED or CSRF_REJECTED.'}
+        '404': {description: 'Objet inconnu dans le périmètre autorisé.'}
+        '409': {description: 'Conflit de version, droits métier ou intention.'}
+components:
+  securitySchemes:
+    cookieSession: { type: apiKey, in: cookie, name: __Host-ritomer-session }
+    csrfToken: { type: apiKey, in: header, name: X-CSRF-TOKEN }
+    bearerAuth: { type: http, scheme: bearer }
+  schemas:
+    ConclusionCommand:
+      type: object
+      required: [commandId,basisHash]
+      properties: { commandId: {type: string, format: uuid}, basisHash: {type: string, pattern: '^[a-f0-9]{64}$'} }
+    Conclusion:
+      allOf:
+        - { $ref: '#/components/schemas/ConclusionCommand' }
+        - {type: object, required: [actorId,savedAt,objects], properties: { actorId: {type: string,format: uuid}, savedAt: {type: string,format: date-time}, objects: {type: object, additionalProperties: {type: string}} } }
+    ReviewState:
+      type: object
+      required: [basisHash,blockers,history,current,changedObjects]
+      properties:
+        historical: {type: array, items: {$ref: '#/components/schemas/Historical'}}
+        reviewedTargets: {type: array, items: {$ref: '#/components/schemas/ReviewedTarget'}}
+        resolutions: {type: array, items: {$ref: '#/components/schemas/CorrectionResolution'}}
+        basisHash: {type: string}
+        blockers: {type: array, items: {type: string}}
+        history: {type: array, items: {$ref: '#/components/schemas/Conclusion'}}
+        current: {type: boolean}
+        changedObjects: {type: array, items: {type: string}}
+    RevisionCommand:
+      type: object
+      required: [commandId,referencePack,expectedRevision,reason]
+      properties: {commandId: {type: string,format: uuid},referencePack: {type: string,format: uuid},expectedRevision: {type: integer,minimum: 0},reason: {type: string,minLength: 1,maxLength: 500}}
+    Revision:
+      type: object
+      required: [number,commandId,referencePack,actorId,openedAt,reason,packs]
+      properties:
+        number: {type: integer}
+        commandId: {type: string,format: uuid}
+        referencePack: {type: string,format: uuid}
+        actorId: {type: string,format: uuid}
+        openedAt: {type: string,format: date-time}
+        reason: {type: string}
+        priorArchiveAt: { type: [string, "null"], format: date-time}
+        priorArchiveActor: { type: [string, "null"], format: uuid}
+        packs: {type: array, items: {type: string,format: uuid}}
+    ResolveCorrection:
+      type: object
+      required: [commandId, requestId, targetPaper, basisHash, reason]
+      properties: {commandId: {type: string, format: uuid}, requestId: {type: string}, targetPaper: {type: string, format: uuid}, basisHash: {type: string}, reason: {type: string, minLength: 1, maxLength: 500}}
+    Historical:
+      type: object
+      properties: {requestId: {type: string}, paper: {type: string, format: uuid}, anchor: {type: string}, resolved: {type: boolean}}
+    ReviewedTarget:
+      type: object
+      properties: {paper: {type: string, format: uuid}, anchor: {type: string}, basis: {type: string}}
+    CorrectionResolution:
+      type: object
+      properties: {command: {$ref: '#/components/schemas/ResolveCorrection'}, sourcePaper: {type: string, format: uuid}, targetBasis: {type: string}, actor: {type: string, format: uuid}, at: {type: string, format: date-time}}

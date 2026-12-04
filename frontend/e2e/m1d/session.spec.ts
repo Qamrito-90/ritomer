@@ -257,7 +257,7 @@ export async function proofCookie(page: Page, observer: Observer, e: Evidence) {
   await scan("AUTHENTICATED_PRIVACY"); e.windows.push("authenticated");
   } finally { observer.cookiePhase = null; }
 }
-async function workpapers(page: Page) { await page.getByRole("tab", { name: "Preuves", exact: true }).click(); }
+async function workpapers(page: Page) { await page.getByRole("tab", { name: "Justifications", exact: true }).click(); }
 async function windowScan(e: Evidence, name: string, observers: Observer[]) { for (const o of observers) await o.scan(); e.windows.push(name); }
 
 export async function reviewerWriteRequest({ url, token, body, tenantId }: { url: string; token: string; body: string; tenantId: string }) {
@@ -274,17 +274,19 @@ export function workpaperEditor(page: Page) {
 
 export function reviewerReadOnly(page: Page) {
   // Inactive panels remain mounted. Mapping has the same read-only text and
-  // precedes Preuves, so a document-wide first match waits on a hidden panel.
-  return page.getByRole("tabpanel", { name: "Preuves", exact: true }).getByText(/^lecture seule$/i).first();
+  // precedes Justifications, so a document-wide first match waits on a hidden panel.
+  return page.getByRole("tabpanel", { name: "Justifications", exact: true }).getByText(/^lecture seule$/i).first();
 }
 
 async function journey(browser: Browser, a: BrowserContext, page: Page, oa: Observer, e: Evidence, contexts: BrowserContext[], observers: Observer[]) {
   const f = oa.failures;
   f.setBrowserStep("OPEN_FOLDER");
-  const folderCard = page.getByRole("list", { name: "liste dossiers" }).getByRole("listitem").filter({ hasText: "Demo Closing FY2025 (synthetic)" });
-  const open = folderCard.getByRole("link", { name: "Ouvrir", exact: true }); await open.focus(); await page.keyboard.press("Enter");
+  const open = page.getByRole("table", { name: "liste dossiers" })
+    .getByRole("link", { name: "Demo Closing FY2025 (synthetic)", exact: true });
+  await open.focus(); await page.keyboard.press("Enter");
   await page.waitForURL(ORIGIN + FOLDER); await workpapers(page);
-  record(e, "keyboard", Number(page.url() === ORIGIN + FOLDER));
+  await page.waitForURL(ORIGIN + FOLDER + "#evidence");
+  record(e, "keyboard", Number(page.url() === ORIGIN + FOLDER + "#evidence"));
   await page.setViewportSize({ width: 390, height: 844 });
   f.setBrowserStep("FIND_NOTE");
   const editor = workpaperEditor(page); await editor.note.waitFor();

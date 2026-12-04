@@ -49,7 +49,9 @@ data class FinancialSummaryResponse(
   val nextAction: FinancialSummaryNextActionResponse?,
   val unmappedBalanceImpact: UnmappedBalanceImpactResponse,
   val balanceSheetSummary: BalanceSheetSummaryResponse?,
-  val incomeStatementSummary: IncomeStatementSummaryResponse?
+  val incomeStatementSummary: IncomeStatementSummaryResponse?,
+  @get:com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+  val journalRevision: Long? = null
 )
 
 data class FinancialSummaryCoverageResponse(
@@ -98,6 +100,7 @@ private fun ClosingFinancialSummary.toResponse(): FinancialSummaryResponse =
     readiness = readiness,
     statementState = statementState.toResponseValue(),
     latestImportVersion = latestImportVersion,
+    journalRevision = journalRevision,
     coverage = coverage.toResponse(),
     blockers = blockers.map { it.toResponse() },
     nextAction = nextAction?.toResponse(),

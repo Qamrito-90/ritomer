@@ -12,6 +12,12 @@ import ch.qamwaq.ritomer.controls.access.ControlsNextActionReadModel
 import ch.qamwaq.ritomer.controls.access.ControlsReadModel
 import ch.qamwaq.ritomer.controls.access.ControlsReadModelAccess
 import ch.qamwaq.ritomer.exports.domain.ExportPack
+import ch.qamwaq.ritomer.closing.access.ClosingFolderRevisionAccess
+import ch.qamwaq.ritomer.closing.access.PriorArchive
+import ch.qamwaq.ritomer.exports.domain.ClosingRevision
+import ch.qamwaq.ritomer.financials.access.AdjustmentPostingReadAccess
+import ch.qamwaq.ritomer.financials.access.AdjustmentSnapshot
+import ch.qamwaq.ritomer.financials.access.PostedMovement
 import ch.qamwaq.ritomer.financials.access.BalanceSheetSummaryReadModel
 import ch.qamwaq.ritomer.financials.access.FinancialSummaryBlockerReadModel
 import ch.qamwaq.ritomer.financials.access.FinancialSummaryCoverageReadModel
@@ -66,13 +72,105 @@ import org.springframework.transaction.support.SimpleTransactionStatus
 import org.springframework.transaction.support.TransactionTemplate
 
 class ExportPackServiceTest {
-  private val objectMapper = ObjectMapper().registerKotlinModule()
+  private val objectMapper = ObjectMapper().registerKotlinModule().registerModule(com.fasterxml.jackson.datatype.jsr310.JavaTimeModule())
   private val tenantId = UUID.fromString("11111111-1111-1111-1111-111111111111")
   private val actorUserId = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
   private val closingFolderId = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb")
   private val workpaperId = UUID.fromString("cccccccc-cccc-cccc-cccc-cccccccccccc")
   private val documentId = UUID.fromString("dddddddd-dddd-dddd-dddd-dddddddddddd")
   private val evidenceId = UUID.fromString("eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee")
+
+  @Test
+  fun `a reasoned reopening retains both generations and the bytes of the first pack`() {
+    val folders=MutableClosingFolderAccess()
+    val repository=FakeExportPackRepository()
+    val history=mutableListOf<ClosingRevision>()
+    val revisions=object:ClosingRevisionRepository {
+      override fun history(tenant:UUID,folder:UUID)=history.toList()
+      override fun append(tenant:UUID,folder:UUID,revision:ClosingRevision) {history+=revision}
+      override fun linkPack(tenant:UUID,folder:UUID,pack:UUID) {if(history.isNotEmpty())history[history.lastIndex]=history.last().copy(packs=history.last().packs+pack)}
+    }
+    val store=service(closingFolderAccess=folders,exportPackRepository=repository,revisions=revisions)
+    val manager=makerAccess().copy(effectiveRoles=setOf("MANAGER"))
+    val opening=ClosingRevisionService(folders,ClosingFolderRevisionAccess {_,_->PriorArchive(null,null)},revisions,repository,RecordingExportAuditTrail(),
+      AuditCorrelationContextProvider { AuditCorrelationContext(requestId="revision-test") })
+    val first=store.createExportPack(manager,closingFolderId,"reference-pack-01").exportPack.exportPackId
+    fun bytes(id:UUID)=store.downloadExportPack(manager,closingFolderId,id).inputStream.use {it.readAllBytes()}
+    val frozen=bytes(first)
+    val opened=opening.open(manager,closingFolderId,UUID.randomUUID(),first,0,"Correction de la note")
+    val second=store.createExportPack(manager,closingFolderId,"corrected-pack-02").exportPack.exportPackId
+    assertThat(second).isNotEqualTo(first)
+    assertThat(bytes(first)).isEqualTo(frozen)
+    assertThat(bytes(second)).isNotEmpty()
+    assertThat(store.listExportPacks(manager,closingFolderId).map {it.exportPackId}).containsExactly(second,first)
+    assertThat(opening.history(manager,closingFolderId).single()).isEqualTo(opened.copy(packs=listOf(second)))
+    assertThat(opened.referencePack).isEqualTo(first)
+    assertThat(opened.actorId).isEqualTo(manager.actorUserId)
+  }
+
+  @Test
+  fun `pack retains balanced compensating movements and the reversal origin`() {
+    val storage=RecordingExportPackStorage()
+    val applied=UUID.randomUUID()
+    val reversal=UUID.randomUUID()
+    val whenPosted=OffsetDateTime.parse("2026-12-03T10:00:00Z")
+    val lines=listOf("1000","2000").flatMapIndexed { i,code ->
+      val debit=if(i==0) java.math.BigDecimal.ONE else java.math.BigDecimal.ZERO
+      val credit=if(i==1) java.math.BigDecimal.ONE else java.math.BigDecimal.ZERO
+      listOf(PostedMovement(applied,code,debit,credit,actorId=actorUserId,date=whenPosted.toLocalDate(),savedAt=whenPosted),
+        PostedMovement(reversal,code,credit,debit,originalId=applied,reason="Correction",actorId=actorUserId,date=whenPosted.toLocalDate(),savedAt=whenPosted))
+    }
+    val service=service(storage=storage,financialSummaryReadModelAccess=FinancialSummaryReadModelAccess { _,_->readyFinancialSummary().copy(journalRevision=2) },
+      structuredFinancialStatementsReadModelAccess=StructuredFinancialStatementsReadModelAccess { _,_->readyStructuredStatements().copy(journalRevision=2) },
+      postings=AdjustmentPostingReadAccess { tenant,folder,version->AdjustmentSnapshot(tenant,folder,version,2,lines) })
+    val pack=service.createExportPack(makerAccess(),closingFolderId,"net-zero-journal")
+    assertThat(pack.exportPack.basisJournalRevision).isEqualTo(2L)
+    val files=unzip(storage.storedBytes.values.single())
+    val manifest=objectMapper.readTree(files.getValue("manifest.json"))
+    val journal=objectMapper.readTree(files.getValue(manifest.path("paths").path("adjustmentJournal").asText()))
+    assertThat(journal.path("journalRevision").asLong()).isEqualTo(2L)
+    val movements=journal.path("movements").toList()
+    assertThat(movements.size).isEqualTo(4)
+    val reverse=movements.filter { it.path("postingId").asText()==reversal.toString() }
+    assertThat(reverse.size).isEqualTo(2)
+    assertThat(reverse.all { it.path("originalId").asText()==applied.toString() && it.path("reason").asText()=="Correction" && it.path("actorId").asText()==actorUserId.toString() }).isTrue()
+    for ((_,accountLines) in movements.groupBy { it.path("accountCode").asText() }) {
+      assertThat(accountLines.sumOf { it.path("debit").asText().toBigDecimal()-it.path("credit").asText().toBigDecimal() }).isEqualByComparingTo("0")
+    }
+  }
+
+  @Test
+  fun exportKeepsEarlierHumanReviewOnlyWhenItCoversTheCurrentImport() {
+    val papers = MutableWorkpapersExportAccess().apply { preparationVersion = 2; priorReviewVersion = 2; currentReview = true }
+    val storage = RecordingExportPackStorage()
+    val service = service(storage = storage, workpapersExportAccess = papers)
+    val first = service.createExportPack(makerAccess(), closingFolderId, "import-3-reviewed-on-2")
+    assertThat(first.exportPack.basisImportVersion).isEqualTo(3)
+    val original = storage.storedBytes.values.single().copyOf()
+    val item = objectMapper.readTree(unzip(original).getValue("read-models/workpapers-current.json")).path("items").first()
+    assertThat(item.path("basisImportVersion").asInt()).isEqualTo(2)
+    assertThat(item.path("reviewedImportVersion").asInt()).isEqualTo(2)
+    for (qualifies in listOf(false, null)) {
+      papers.currentReview = qualifies
+      assertFailsWith<ExportPackConflictException> { service.createExportPack(makerAccess(), closingFolderId, "unproven-" + qualifies) }
+    }
+    assertThat(storage.storedBytes.values.single()).isEqualTo(original)
+  }
+
+  @Test
+  fun `rejected original remains identifiable in the pack without becoming verified`() {
+    val storage = RecordingExportPackStorage()
+    val service = service(storage = storage, workpapersExportAccess = MutableWorkpapersExportAccess(documentRejected = true))
+    service.createExportPack(makerAccess(), closingFolderId, "rejected-original")
+    val files = unzip(storage.storedBytes.values.single())
+    val papers = objectMapper.readTree(files.getValue("read-models/workpapers-current.json"))
+    val doc = papers.path("items").first().path("documents").first()
+    assertThat(doc.path("documentId").asText()).isEqualTo(documentId.toString())
+    assertThat(doc.path("verificationStatus").asText()).isEqualTo("REJECTED")
+    assertThat(doc.path("reviewComment").asText()).isEqualTo("Pièce remplacée")
+    assertThat(objectMapper.readTree(files.getValue("manifest.json")).toString()).contains("REJECTED")
+    assertThat(files.getValue("documents/" + workpaperId + "/" + documentId + "-report_Q4_.pdf")).isEqualTo("support-bytes".toByteArray())
+  }
 
   @Test
   fun `first successful generation persists one pack, emits one audit and writes expected archive`() {
@@ -280,6 +378,7 @@ class ExportPackServiceTest {
   }
 
   private fun service(
+    postings:AdjustmentPostingReadAccess?=null,revisions:ClosingRevisionRepository?=null,
     closingFolderAccess: MutableClosingFolderAccess = MutableClosingFolderAccess(),
     controlsReadModelAccess: MutableControlsReadModelAccess = MutableControlsReadModelAccess(),
     financialSummaryReadModelAccess: FinancialSummaryReadModelAccess = FinancialSummaryReadModelAccess { _, _ -> readyFinancialSummary() },
@@ -290,6 +389,7 @@ class ExportPackServiceTest {
     auditTrail: RecordingExportAuditTrail = RecordingExportAuditTrail()
   ): ExportPackService =
     ExportPackService(
+      postings=postings,revisions=revisions,
       closingFolderAccess = closingFolderAccess,
       controlsReadModelAccess = controlsReadModelAccess,
       financialSummaryReadModelAccess = financialSummaryReadModelAccess,
@@ -450,8 +550,11 @@ class ExportPackServiceTest {
   }
 
   private inner class MutableWorkpapersExportAccess(
-    basisTaxonomyVersion: Int = 2
+    basisTaxonomyVersion: Int = 2, private val documentRejected: Boolean = false
   ) : WorkpapersExportAccess {
+    var preparationVersion = 3
+    var priorReviewVersion: Int? = null
+    var currentReview: Boolean? = null
     var noteText: String = "Justification"
     var basisTaxonomyVersion: Int = basisTaxonomyVersion
 
@@ -482,7 +585,7 @@ class ExportPackServiceTest {
             noteText = noteText,
             status = "REVIEWED",
             reviewComment = null,
-            basisImportVersion = 3,
+            basisImportVersion = preparationVersion, reviewedImportVersion = priorReviewVersion, decisionOnCurrentBasis = currentReview,
             basisTaxonomyVersion = this.basisTaxonomyVersion,
             createdAt = "2025-01-01T00:00:00Z",
             createdByUserId = actorUserId.toString(),
@@ -506,8 +609,8 @@ class ExportPackServiceTest {
             documentVerificationSummary = CurrentDocumentVerificationSummaryReadModel(
               documentsCount = 1,
               unverifiedCount = 0,
-              verifiedCount = 1,
-              rejectedCount = 0
+              verifiedCount = if (documentRejected) 0 else 1,
+              rejectedCount = if (documentRejected) 1 else 0
             ),
             documents = listOf(
               CurrentDocumentReadModel(
@@ -520,8 +623,8 @@ class ExportPackServiceTest {
                 documentDate = "2024-12-31",
                 createdAt = "2025-01-02T00:00:00Z",
                 createdByUserId = actorUserId.toString(),
-                verificationStatus = "VERIFIED",
-                reviewComment = null,
+                verificationStatus = if (documentRejected) "REJECTED" else "VERIFIED",
+                reviewComment = if (documentRejected) "Pièce remplacée" else null,
                 reviewedAt = "2025-01-03T00:00:00Z",
                 reviewedByUserId = actorUserId.toString()
               )

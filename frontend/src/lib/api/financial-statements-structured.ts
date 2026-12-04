@@ -61,7 +61,16 @@ const structuredIncomeStatementSchema = z.object({
   })
 });
 
+const statementBasis=z.object({period:z.object({id:z.string().uuid(),start:z.string(),end:z.string()}),importVersion:z.number().int().nullish(),
+  taxonomyVersion:z.number().int(),journalRevision:z.number().int().nullish(),currency:z.string().nullish()});
+export const comparisonSchema=z.object({current:statementBasis,prior:statementBasis.nullish(),reason:z.string().nullish(),amounts:z.record(z.object({
+  imported:z.string(),adjustment:z.string(),prior:z.string().nullish()}))});
+export type StatementComparison=z.infer<typeof comparisonSchema>;
+
 const structuredFinancialStatementsBaseSchema = z.object({
+  taxonomyVersion:z.number().int().positive().optional().catch(undefined),
+  comparison:comparisonSchema.optional(),presentationRevisions:z.record(z.number().int().positive()).optional(),
+  journalRevision: z.number().int().nonnegative().optional(),
   closingFolderId: z.string().uuid(),
   presentationType: z.literal("STRUCTURED_PREVIEW"),
   isStatutory: z.literal(false)

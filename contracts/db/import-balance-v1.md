@@ -35,3 +35,6 @@ Convention de persistance introduite par la spec 003 pour l'import minimal de ba
 
 - Les lignes normalisées sont persistées pour relecture et calcul du diff.
 - La version `1` expose un diff utile avec `previousVersion = null`, toutes les lignes en `added`, et aucun `removed`/`changed`.
+
+
+V26 associe une devise déclarée à la version d’import concernée. Une version historique dépourvue de déclaration conserve une devise inconnue. L’aperçu lie cette déclaration aux octets du fichier et à la version précédente. Une comparaison N/N−1 requiert des bases comparables.

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { Button } from "../components/ui/button";
 import type {
   MappingSuggestion,
@@ -13,7 +13,7 @@ import type {
 } from "../lib/api/mapping-suggestions";
 import {
   generateMappingSuggestionDecisionIdempotencyKey,
-  loadMappingSuggestionsShellState,
+  readDecisionReceipt,loadMappingSuggestionsShellState,
   recordMappingSuggestionDecision
 } from "../lib/api/mapping-suggestions";
 import type {
@@ -33,7 +33,10 @@ export type AiMappingSuggestionReviewTarget = {
   selectable: boolean;
 };
 
+const AssistanceAccount = createContext<string|null>(null);
+
 type AiMappingSuggestionsPanelProps = {
+  accountCode?: string|null;
   activeTenant: ActiveTenant;
   closingFolderId: string;
   selectableTargets?: AiMappingSuggestionReviewTarget[];
@@ -120,14 +123,27 @@ type DecisionReviewState =
       decision: MappingSuggestionDecision;
     });
 
+type StoredDecision = {key:string;request:MappingSuggestionDecisionRequest;retry:boolean};
+type PendingOperations = {current:()=>boolean;mission:{current:string|null};decisions:Map<string,StoredDecision>};
+const pendingByProfile = new WeakMap<ActiveTenant,Map<string,PendingOperations>>();
+function folderOperations(tenant:ActiveTenant,folder:string) {
+  let byFolder=pendingByProfile.get(tenant);
+  if(!byFolder){byFolder=new Map();pendingByProfile.set(tenant,byFolder);}
+  let pending=byFolder.get(folder);
+  if(!pending || !pending.current()){pending={current:captureSessionGuard(),mission:{current:null},decisions:new Map()};byFolder.set(folder,pending);}
+  return pending;
+}
+
 type DecisionAttempt = {
   canonicalPayload: string;
   idempotencyKey: string;
 };
 
-export function AiMappingSuggestionsPanel({
-  ...props
-}: AiMappingSuggestionsPanelProps) {
+export function AiMappingSuggestionsPanel(props: AiMappingSuggestionsPanelProps) {
+  return <AssistanceAccount.Provider value={props.accountCode ?? null}><AssistanceSource {...props}/></AssistanceAccount.Provider>;
+}
+
+function AssistanceSource(props: AiMappingSuggestionsPanelProps) {
   if (isAgentMissionEnabled() && props.closingFolderId === "00480000-0000-4000-8000-000000000004") {
     return <AgentMissionPanel key={props.activeTenant.tenantId + props.closingFolderId} {...props} />;
   }
@@ -175,6 +191,8 @@ function AgentMissionPanel({ activeTenant, closingFolderId }: AiMappingSuggestio
   const [deciding, setDeciding] = useState(false);
   const mounted = useRef(false);
   const startLock = useRef(false);
+  const pendingMission=folderOperations(activeTenant,closingFolderId).mission;
+  const reconciling=useRef(false);
   const decisionLock = useRef(false);
   useEffect(() => {
     mounted.current = true;
@@ -188,7 +206,12 @@ function AgentMissionPanel({ activeTenant, closingFolderId }: AiMappingSuggestio
       try {
         const data = await listMissions(activeTenant, closingFolderId);
         if (cancelled || !current()) return;
+        if(pendingMission.current && data.some(v=>v.mission.id===pendingMission.current))pendingMission.current=null;
         setViews(data);
+        if(reconciling.current){
+          reconciling.current=false;startLock.current=false;decisionLock.current=false;setStarting(false);setDeciding(false);
+          setError("");
+        }
         setReady(true);
         if (startLock.current || data.some(missionOpen)) timer = window.setTimeout(() => void refresh(), 1000);
       } catch {
@@ -201,7 +224,7 @@ function AgentMissionPanel({ activeTenant, closingFolderId }: AiMappingSuggestio
     }
     void refresh();
     return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [activeTenant, closingFolderId, reload]);
+  }, [activeTenant, closingFolderId, pendingMission, reload]);
 
   async function act(v?: MissionView, action?: MissionAction) {
     const lock = v ? decisionLock : startLock;
@@ -214,38 +237,40 @@ function AgentMissionPanel({ activeTenant, closingFolderId }: AiMappingSuggestio
     try {
       if (v && action) await decideMission(activeTenant, closingFolderId, v, action);
       else {
-        setReload(n => n + 1);
-        await startMission(activeTenant, closingFolderId, crypto.randomUUID());
+        const missionId=pendingMission.current??crypto.randomUUID();pendingMission.current=missionId;
+        await startMission(activeTenant, closingFolderId,missionId);
       }
     } catch {
       if (mounted.current && current()) setError("La demande n’a pas été confirmée. Vérifiez le dernier état de la mission.");
     } finally {
-      lock.current = false;
       if (mounted.current && current()) {
-        busy(false);
+        reconciling.current=true;setReady(false);
         setReload(n => n + 1);
       }
     }
   }
+  const account = useContext(AssistanceAccount);
+  if (account && account !== "1000") return <p>La mission locale disponible porte sur le compte 1000.</p>;
   return <section className="grid gap-3 rounded-lg border p-4" aria-label="Mission pour le compte 1000">
     <h4 className="text-lg font-semibold">Préparer une proposition pour le compte 1000</h4>
-    <Button type="button" disabled={!ready || starting || views.some(missionOpen)} onClick={() => void act()}>Lancer la mission</Button>
+    <Button type="button" disabled={!ready || starting || deciding || views.some(missionOpen)} onClick={() => void act()}>Lancer la mission</Button>
     {error && <div role="status">{error} <Button type="button" onClick={() => { setError(""); setReload(n => n + 1); }}>Actualiser le suivi</Button></div>}
     {views.map(v => {
       const m = v.mission;
       const p = m.proposal;
       return <article key={m.id} aria-label={m.objective} className="grid min-w-0 gap-2 border-t pt-3">
         <strong aria-live="polite">{missionLabels[m.status]}</strong>
+        {p && <p>Balance v{p.importVersion} · référentiel v{p.taxonomyVersion}</p>}
         {p && <MappingSuggestionsV2AccountCard inference item={{
           schemaVersion: "mapping-suggestion-v2", scope: "ACCOUNT", outcome: "SUGGESTION", accountCode: m.scope.accountCode,
           accountLabel: p.accountLabel, targetCode: p.targetCode, suggestionFingerprint: p.fingerprint, evidenceCodes: p.evidence,
           explanationCode: "TARGET_SUPPORTED_BY_CANDIDATE_EVIDENCE", requiresHumanReview: true
         }} selectableTargetByCode={new Map([[p.targetCode, { code: p.targetCode, label: p.targetLabel, selectable: true }]])} />}
         {m.status === "WAITING" && <div className="flex flex-wrap gap-2">
-          <Button type="button" disabled={deciding} onClick={() => void act(v, "AGREE")}>Enregistrer mon accord sans affecter le compte</Button>
-          <Button type="button" disabled={deciding} onClick={() => void act(v, "REJECT")}>Rejeter la proposition</Button>
+          <Button type="button" disabled={!ready || deciding || starting} onClick={() => void act(v, "AGREE")}>Enregistrer mon accord sans affecter le compte</Button>
+          <Button type="button" variant="outline" disabled={!ready || deciding || starting} onClick={() => void act(v, "REJECT")}>Rejeter la proposition</Button>
         </div>}
-        {missionOpen(v) && <Button type="button" disabled={deciding} onClick={() => void act(v, "CANCEL")}>Annuler la mission</Button>}
+        {missionOpen(v) && <Button type="button" variant="outline" disabled={!ready || deciding || starting} onClick={() => void act(v, "CANCEL")}>Annuler la mission</Button>}
         <details><summary>Suivre la mission</summary>
           <p className="break-all">Mission {m.id} · {activeTenant.tenantName} · compte {m.scope.accountCode}</p>
           <p>{m.reads}/{m.maxReads} lectures · {m.attempts}/{m.maxAttempts} tentative réservée (simulateur local) · 0 USD externe</p>
@@ -284,6 +309,8 @@ function LocalInferencePanel({
     setPending(false);
   }
 
+  const currentAccount = useContext(AssistanceAccount);
+  if (currentAccount && currentAccount !== "1000") return <p>La demande locale disponible porte sur le compte 1000.</p>;
   const targets = new Map(selectableTargets.filter((target) => target.selectable).map((target) => [target.code, target]));
   return (
     <section className="grid gap-3 rounded-lg border p-4" aria-label="Suggestion pour le compte 1000" data-trial-id={provenance?.trialId}>
@@ -319,12 +346,35 @@ function AiMappingSuggestionsV1Panel({
   const [state, setState] = useState<MappingSuggestionsShellState>({ kind: "loading" });
   const [correctTargetByAccount, setCorrectTargetByAccount] = useState<Record<string, string>>({});
   const [reviewCommentByAccount, setReviewCommentByAccount] = useState<Record<string, string>>({});
-  const [decisionStateByAccount, setDecisionStateByAccount] = useState<
-    Record<string, DecisionReviewState | undefined>
-  >({});
+  const [decisionStateByAccount, setDecisionStateByAccount] = useState<Record<string, DecisionReviewState|undefined>>(()=>Object.fromEntries(Array.from(folderOperations(activeTenant,closingFolderId).decisions,([code,a])=>[code,{kind:"network_error",decision:a.request.decision}])));
   const decisionAttemptByAccountRef = useRef<Record<string, DecisionAttempt | undefined>>({});
   const inFlightAccountsRef = useRef<Set<string>>(new Set());
   const hasLoadedSuggestionsRef = useRef(false);
+  const outstanding=folderOperations(activeTenant,closingFolderId).decisions;
+  const unresolved=useRef(new Set(outstanding.keys()));
+  const [readingResult,setReadingResult]=useState(false);
+  const [receiptMessage,setReceiptMessage]=useState("");
+  const alive=useRef(true);
+  useEffect(()=>{alive.current=true;return ()=>{alive.current=false;};},[]);
+  async function reconcileDecision(code:string,retry=false) {
+    const attempt=outstanding.get(code), current=captureSessionGuard();
+    if(!attempt || readingResult || (retry && !attempt.retry))return;
+    attempt.retry=false;setReadingResult(true);setReceiptMessage("");
+    const result=retry?await recordMappingSuggestionDecision(closingFolderId,code,activeTenant,attempt.key,attempt.request):null;
+    const receipt=retry?(result?.kind==="success" || result?.kind==="conflict"?result.result:null):await readDecisionReceipt(closingFolderId,code,activeTenant,attempt.key,attempt.request.decision);
+    if(!alive.current || !current() || outstanding.get(code)!==attempt)return;
+    if(receipt==="absent"){attempt.retry=true;setReceiptMessage("Aucun reçu terminal disponible. Vous pouvez reprendre la même demande.");}
+    else if(!receipt){setReceiptMessage("Résultat indisponible. La commande reste en attente de relecture.");}
+    else{
+      outstanding.delete(code);unresolved.current.delete(code);delete decisionAttemptByAccountRef.current[code];
+      const refreshed=await refreshSuggestionsAfterDecision();
+      const warnings=isManualMappingMutationResult(receipt)?await onManualMappingMutationConfirmed?.():{};
+      if(!alive.current || !current())return;
+      setDecisionStateByAccount(states=>({...states,[code]:receipt.resultKind.startsWith("CONFLICT_")?{kind:"conflict",result:receipt,decision:attempt.request.decision}:{kind:"success",result:receipt,refreshSuggestionsFailed:!refreshed,manualMappingRefreshWarnings:warnings??{}}}));
+      setReceiptMessage("Reçu relu pour le compte "+code+".");
+    }
+    setReadingResult(false);
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -372,6 +422,7 @@ function AiMappingSuggestionsV1Panel({
   }
 
   function resetDecisionAttempt(accountCode: string) {
+    if(unresolved.current.has(accountCode))return;
     delete decisionAttemptByAccountRef.current[accountCode];
     setDecisionStateByAccount((current) => ({
       ...current,
@@ -400,7 +451,7 @@ function AiMappingSuggestionsV1Panel({
     suggestion: MappingSuggestion,
     decision: MappingSuggestionDecision
   ) {
-    if (inFlightAccountsRef.current.has(suggestion.accountCode)) {
+    if (outstanding.has(suggestion.accountCode) || inFlightAccountsRef.current.has(suggestion.accountCode)) {
       return;
     }
 
@@ -436,6 +487,9 @@ function AiMappingSuggestionsV1Panel({
       canonicalPayload,
       idempotencyKey
     };
+    const attempt:StoredDecision={key:idempotencyKey,request:decisionRequest,retry:false};
+    const sameSession=captureSessionGuard();
+    outstanding.set(suggestion.accountCode,attempt);
     inFlightAccountsRef.current.add(suggestion.accountCode);
     setDecisionStateByAccount((current) => ({
       ...current,
@@ -454,8 +508,10 @@ function AiMappingSuggestionsV1Panel({
     );
 
     inFlightAccountsRef.current.delete(suggestion.accountCode);
+    if(!alive.current || !sameSession() || outstanding.get(suggestion.accountCode)!==attempt)return;
 
     if (result.kind === "success") {
+      outstanding.delete(suggestion.accountCode);
       delete decisionAttemptByAccountRef.current[suggestion.accountCode];
       const refreshSuggestionsSucceeded = await refreshSuggestionsAfterDecision();
       let manualMappingRefreshWarnings: ManualMappingRefreshWarnings = {};
@@ -480,8 +536,9 @@ function AiMappingSuggestionsV1Panel({
       return;
     }
 
-    if (!shouldReuseDecisionAttemptForRetry(result)) {
-      delete decisionAttemptByAccountRef.current[suggestion.accountCode];
+    if (shouldReuseDecisionAttemptForRetry(result) || result.kind==="invalid_payload" || result.kind==="unexpected"){unresolved.current.add(suggestion.accountCode);}
+    else {
+      outstanding.delete(suggestion.accountCode);delete decisionAttemptByAccountRef.current[suggestion.accountCode];
     }
 
     setDecisionStateByAccount((current) => ({
@@ -496,6 +553,8 @@ function AiMappingSuggestionsV1Panel({
   return (
     <section aria-labelledby="ai-mapping-suggestion-title" className="rounded-lg border bg-muted/20 p-4">
       <div className="grid gap-4">
+        {Array.from(outstanding).map(([code,attempt])=><div key={code}>Compte {code} · décision à vérifier <button type="button" disabled={readingResult || inFlightAccountsRef.current.has(code)} onClick={()=>void reconcileDecision(code)}>Relire le résultat de la décision</button>{attempt.retry && <button type="button" disabled={readingResult} onClick={()=>void reconcileDecision(code,true)}>Reprendre la même demande</button>}</div>)}
+        {receiptMessage && <p role="status">{receiptMessage}</p>}
         <div className="grid gap-2">
           <p className="label-eyebrow">Aide locale a la revue</p>
           <h4
@@ -638,7 +697,8 @@ function MappingSuggestionsV2ReadModelView({
       .map((target) => [target.code, target])
   );
   const globalItems = readModel.items.filter(isMappingSuggestionV2GlobalItem);
-  const accountItems = readModel.items.filter(isMappingSuggestionV2AccountItem);
+  const selectedAccount = useContext(AssistanceAccount);
+  const accountItems = readModel.items.filter(isMappingSuggestionV2AccountItem).filter(i=>!selectedAccount || i.accountCode===selectedAccount);
   const outcomeCounts = countMappingSuggestionV2Outcomes(readModel.items);
 
   return (
@@ -779,7 +839,7 @@ function MappingSuggestionsV2AccountCard({
             />
           </dl>
         </div>
-        <MappingSuggestionsV2EvidenceList evidenceCodes={item.evidenceCodes} />
+        <MappingSuggestionsV2EvidenceList account={item.accountCode+" · "+item.accountLabel} target={target.code+" · "+target.label} evidenceCodes={item.evidenceCodes} />
         <ManualMappingLink />
       </article>
     );
@@ -805,7 +865,7 @@ function MappingSuggestionsV2AccountCard({
             />
           </dl>
         </div>
-        <MappingSuggestionsV2EvidenceList evidenceCodes={item.evidenceCodes} />
+        <MappingSuggestionsV2EvidenceList account={item.accountCode+" · "+item.accountLabel} evidenceCodes={item.evidenceCodes} />
         <ManualMappingLink />
       </article>
     );
@@ -871,9 +931,9 @@ function MappingSuggestionsV2AccountIssueCard({
 }
 
 function MappingSuggestionsV2EvidenceList({
-  evidenceCodes
+  evidenceCodes,account,target
 }: {
-  evidenceCodes: MappingSuggestionV2EvidenceCode[];
+  account:string;target?:string;evidenceCodes: MappingSuggestionV2EvidenceCode[];
 }) {
   return (
     <div className="grid gap-3">
@@ -884,7 +944,7 @@ function MappingSuggestionsV2EvidenceList({
             className="rounded-lg border bg-muted/20 p-4 text-sm font-medium text-foreground"
             key={evidenceCode}
           >
-            {formatMappingSuggestionV2Evidence(evidenceCode)}
+            <details><summary>{formatMappingSuggestionV2Evidence(evidenceCode)}</summary><p>{evidenceCode==="ACCOUNT_LABEL"?account:target??"Référence détaillée indisponible."}</p></details>
           </li>
         ))}
       </ul>
@@ -980,7 +1040,9 @@ function ReadModelView({
     decision: MappingSuggestionDecision
   ) => void;
 }) {
-  const suggestionsCount = readModel.suggestions.length;
+  const selectedAccount = useContext(AssistanceAccount);
+  const visibleSuggestions = readModel.suggestions.filter(s => !selectedAccount || s.accountCode === selectedAccount);
+  const suggestionsCount = visibleSuggestions.length;
 
   return (
     <div className="grid gap-4">
@@ -1000,7 +1062,7 @@ function ReadModelView({
 
       <MappingSuggestionErrors errors={readModel.errors} />
 
-      {readModel.suggestions.length === 0 ? (
+      {visibleSuggestions.length === 0 ? (
         <div className="grid gap-2 rounded-lg border bg-background/80 p-4">
           <p className="text-sm font-semibold text-foreground">Aucune suggestion a revoir</p>
           <p className="text-sm text-muted-foreground">
@@ -1009,7 +1071,7 @@ function ReadModelView({
         </div>
       ) : (
         <ul className="grid gap-4">
-          {readModel.suggestions.map((suggestion) => (
+          {visibleSuggestions.map((suggestion) => (
             <li key={suggestion.accountCode}>
               <SuggestionCard
                 correctTargetCode={correctTargetByAccount[suggestion.accountCode] ?? ""}
@@ -1028,7 +1090,7 @@ function ReadModelView({
       )}
 
       <RetainedDecisionStatuses
-        decisionStateByAccount={decisionStateByAccount}
+        decisionStateByAccount={selectedAccount ? {[selectedAccount]:decisionStateByAccount[selectedAccount]} : decisionStateByAccount}
         visibleAccountCodes={new Set(readModel.suggestions.map((suggestion) => suggestion.accountCode))}
       />
     </div>
@@ -1065,7 +1127,7 @@ function SuggestionCard({
   const decisionable =
     (readModel.state === "READY" || readModel.state === "PARTIAL") &&
     readModel.latestImportVersion !== null;
-  const submitting = decisionState.kind === "submitting";
+  const submitting = ["submitting","server_error","network_error","timeout","invalid_payload","unexpected"].includes(decisionState.kind);
   const normalizedReviewComment = reviewComment.trim();
   const reviewCommentOverLimit = normalizedReviewComment.length > 600;
   const correctTargetSelectable = selectableTargetCodes.has(correctTargetCode);
@@ -1089,7 +1151,7 @@ function SuggestionCard({
           <DetailItem label="compte" value={suggestion.accountCode} />
           <DetailItem label="libelle compte" value={suggestion.accountLabel} />
           <DetailItem label="cible suggeree" value={suggestion.suggestedTargetCode} />
-          <DetailItem label="confiance" value={formatConfidence(suggestion.confidence)} />
+          <DetailItem label="confiance" value={formatConfidence(suggestion.confidence)+" · valeur du simulateur"} />
           <DetailItem
             label="revue humaine"
             value={suggestion.requiresHumanReview ? "obligatoire" : "indisponible"}
@@ -1099,12 +1161,15 @@ function SuggestionCard({
         <div className="rounded-lg border bg-muted/20 p-4">
           <p className="text-sm text-muted-foreground">Raison de suggestion</p>
           <p className="mt-2 text-sm font-medium text-foreground">
-            Proposition a verifier avec les preuves ci-dessous avant toute decision humaine.
+            {suggestion.rationale}
           </p>
         </div>
       </div>
 
       <div className="grid gap-3">
+        <details><summary>Provenance et versions</summary><p>Suggestion locale · {suggestion.accountCode} · balance v{readModel.latestImportVersion ?? "indisponible"}</p>
+          {([["Consigne",suggestion.promptVersion],["Modèle",suggestion.modelVersion]] as const).map(([label,value])=>
+            <p key={label}>{label} · {/stub|contract.only|not.applicable/i.test(value) ? "Simulation locale" : value}</p>)}</details>
         <h5 className="text-sm font-semibold text-foreground">Preuves</h5>
         <ul className="grid gap-3">
           {suggestion.evidence.map((evidence, index) => (
@@ -1112,11 +1177,13 @@ function SuggestionCard({
               className="rounded-lg border bg-muted/20 p-4 text-sm text-foreground"
               key={`${suggestion.accountCode}-${evidence.type}-${evidence.ref}-${index}`}
             >
+              <details><summary>Consulter la source · {formatEvidenceType(evidence.type)}</summary>
+              <p>Compte {suggestion.accountCode} · balance v{readModel.latestImportVersion} · référentiel v{readModel.taxonomyVersion}</p>
               <dl className="grid gap-2">
                 <DetailItem label="source" value={formatEvidenceType(evidence.type)} />
                 <DetailItem label="repere" value={formatEvidenceReference(evidence)} />
                 <DetailItem label="extrait" value={evidence.snippet} />
-              </dl>
+              </dl>{(evidence.type==="RULE_DOC" || evidence.type==="NOTE_TEMPLATE") && <p>La référence fournit cet extrait. Aucun original consultable n’est joint à la suggestion.</p>}</details>
             </li>
           ))}
         </ul>
@@ -1196,7 +1263,7 @@ function SuggestionCard({
             }}
             type="button"
           >
-            Accepter
+            Appliquer la proposition
           </Button>
 
           <Button
@@ -1208,7 +1275,7 @@ function SuggestionCard({
             type="button"
             variant="outline"
           >
-            Corriger
+            Appliquer la cible corrigée
           </Button>
 
           <Button
@@ -1220,7 +1287,7 @@ function SuggestionCard({
             type="button"
             variant="outline"
           >
-            Rejeter
+            Rejeter la proposition
           </Button>
         </div>
 
@@ -1508,15 +1575,15 @@ function formatDecisionState(
   }
 
   if (state.kind === "server_error") {
-    return "Decision humaine indisponible pour le moment. Reessayez ou continuez avec le mapping manuel.";
+    return "Résultat de la décision à vérifier. Relisez la proposition avant de reprendre.";
   }
 
   if (state.kind === "network_error") {
-    return "Decision humaine indisponible pour le moment. Reessayez ou continuez avec le mapping manuel.";
+    return "Résultat de la décision à vérifier. Relisez la proposition avant de reprendre.";
   }
 
   if (state.kind === "timeout") {
-    return "Decision humaine indisponible pour le moment. Reessayez ou continuez avec le mapping manuel.";
+    return "Résultat de la décision à vérifier. Relisez la proposition avant de reprendre.";
   }
 
   if (state.kind === "invalid_payload") {

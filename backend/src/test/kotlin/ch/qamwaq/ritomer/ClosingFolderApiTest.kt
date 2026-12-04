@@ -340,6 +340,29 @@ class ClosingFolderApiTest {
   }
 
   @Test
+  fun `archive keeps period and audit intact on patch by an authorized manager`() {
+    val tenant = tenantId("11111111-1111-1111-1111-111111111111")
+    seedMembership("user-123", tenant, TenantRole.MANAGER)
+    val folder = seedFolder(tenant, status = ClosingFolderStatus.ARCHIVED)
+    mockMvc.patch("/api/closing-folders/${folder.id}") {
+      header(ACTIVE_TENANT_HEADER, tenant.toString())
+      with(actorJwt("user-123"))
+      contentType = MediaType.APPLICATION_JSON
+      content = """{"periodEndOn":"2025-12-31","name":"changed"}"""
+    }.andExpect { status { isConflict() } }
+    mockMvc.get("/api/closing-folders/${folder.id}") {
+      header(ACTIVE_TENANT_HEADER, tenant.toString())
+      with(actorJwt("user-123"))
+    }.andExpect {
+      status { isOk() }
+      jsonPath("$.periodEndOn") { value(folder.periodEndOn.toString()) }
+      jsonPath("$.name") { value(folder.name) }
+      jsonPath("$.status") { value("ARCHIVED") }
+    }
+    assertThat(auditTestStore.auditEvents()).isEmpty()
+  }
+
+  @Test
   fun `patch rejects empty body and invalid period range`() {
     val tenantId = tenantId("11111111-1111-1111-1111-111111111111")
     seedMembership("user-123", tenantId, TenantRole.ACCOUNTANT)

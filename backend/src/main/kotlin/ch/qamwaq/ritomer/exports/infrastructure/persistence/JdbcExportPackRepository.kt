@@ -6,7 +6,6 @@ import ch.qamwaq.ritomer.exports.domain.ExportPack
 import java.time.OffsetDateTime
 import java.util.UUID
 import org.springframework.context.annotation.Profile
-import org.springframework.dao.DuplicateKeyException
 import org.springframework.jdbc.core.RowMapper
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Repository
@@ -14,8 +13,11 @@ import org.springframework.stereotype.Repository
 @Repository
 @Profile("!test")
 class JdbcExportPackRepository(
-  private val jdbcClient: JdbcClient
+  private val jdbcClient: JdbcClient, private val journal: JdbcExportPackJournalBasis? = null
 ) : ExportPackRepository {
+  private val revisionColumn = if (journal == null) "null::bigint" else
+    "(select journal_revision from export_pack_journal_basis j where (j.tenant_id,j.closing_folder_id,j.pack_id) = (export_pack.tenant_id,export_pack.closing_folder_id,export_pack.id))"
+
   override fun findByIdempotencyKey(tenantId: UUID, closingFolderId: UUID, idempotencyKey: String): ExportPack? =
     jdbcClient.sql(
       """
@@ -33,7 +35,7 @@ class JdbcExportPackRepository(
              basis_import_version,
              basis_taxonomy_version,
              created_at,
-             created_by_user_id
+             created_by_user_id, (select u.display_name from app_user u where u.id=export_pack.created_by_user_id) as created_by_display_name, $revisionColumn as basis_journal_revision
       from export_pack
       where tenant_id = :tenantId
         and closing_folder_id = :closingFolderId
@@ -64,7 +66,7 @@ class JdbcExportPackRepository(
              basis_import_version,
              basis_taxonomy_version,
              created_at,
-             created_by_user_id
+             created_by_user_id, (select u.display_name from app_user u where u.id=export_pack.created_by_user_id) as created_by_display_name, $revisionColumn as basis_journal_revision
       from export_pack
       where tenant_id = :tenantId
         and closing_folder_id = :closingFolderId
@@ -95,7 +97,7 @@ class JdbcExportPackRepository(
              basis_import_version,
              basis_taxonomy_version,
              created_at,
-             created_by_user_id
+             created_by_user_id, (select u.display_name from app_user u where u.id=export_pack.created_by_user_id) as created_by_display_name, $revisionColumn as basis_journal_revision
       from export_pack
       where tenant_id = :tenantId
         and closing_folder_id = :closingFolderId
@@ -107,9 +109,8 @@ class JdbcExportPackRepository(
       .query(EXPORT_PACK_ROW_MAPPER)
       .list()
 
-  override fun create(exportPack: ExportPack): ExportPack =
-    try {
-      jdbcClient.sql(
+  override fun create(exportPack: ExportPack): ExportPack {
+      val inserted = jdbcClient.sql(
         """
         insert into export_pack (
           id,
@@ -143,14 +144,14 @@ class JdbcExportPackRepository(
           :basisTaxonomyVersion,
           :createdAt,
           :createdByUserId
-        )
+        ) on conflict (tenant_id, closing_folder_id, idempotency_key) do nothing
         """.trimIndent()
       )
         .withExportPack(exportPack)
         .update()
-      exportPack
-    } catch (_: DuplicateKeyException) {
-      throw ExportPackAlreadyExistsException("export_pack already exists for the same idempotency key.")
+      if (inserted == 0) throw ExportPackAlreadyExistsException("Idempotency key already exists.")
+      if (exportPack.basisJournalRevision != null) checkNotNull(journal).save(exportPack)
+      return exportPack
     }
 
   companion object {
@@ -169,7 +170,9 @@ class JdbcExportPackRepository(
         checksumSha256 = rs.getString("checksum_sha256"),
         basisImportVersion = rs.getInt("basis_import_version"),
         basisTaxonomyVersion = rs.getInt("basis_taxonomy_version"),
+        basisJournalRevision = rs.getObject("basis_journal_revision", java.lang.Long::class.java)?.toLong(),
         createdAt = rs.getObject("created_at", OffsetDateTime::class.java),
+        createdByDisplayName=rs.getString("created_by_display_name"),
         createdByUserId = rs.getObject("created_by_user_id", UUID::class.java)
       )
     }

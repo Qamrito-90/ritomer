@@ -190,6 +190,24 @@ describe("session negotiation and protected transport", () => {
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps the legacy profile across focus and invalidates pending work when the actor changes", async () => {
+    const changed = { ...me, actor: { ...me.actor, userId: folderId } };
+    const fetcher = vi.fn().mockResolvedValueOnce(json({}, 404)).mockResolvedValueOnce(json(me))
+      .mockResolvedValueOnce(json(me)).mockResolvedValueOnce(json(changed));
+    const session = coordinator(fetcher);
+    await session.initialize();
+    const original = session.getSnapshot();
+    const sameSession = captureSessionGuard();
+    await session.revalidate();
+    expect(session.getSnapshot()).toBe(original);
+    expect(sameSession()).toBe(true);
+    await session.revalidate();
+    expect(session.getSnapshot().meState).not.toBe(original.meState);
+    expect(session.getSnapshot().generation).toBeGreaterThan(original.generation);
+    expect(sameSession()).toBe(false);
+    expect(JSON.stringify(session.getSnapshot())).not.toContain(folderId);
+  });
+
   it.each([401, 500])("does not enter legacy after a first bootstrap %s", async (status) => {
     const fetcher = vi.fn().mockResolvedValueOnce(json({}, status)).mockResolvedValue(json({}, 404));
     const session = coordinator(fetcher);
@@ -789,4 +807,31 @@ describe("minimal context and safe return", () => {
 
   it.each(["/", `/closing-folders/${folderId}`])("accepts the exact allowed return %s", (path) => { expect(safeReturnPath(path)).toBe(path); });
   it.each(["//evil.test", "https://evil.test", "javascript:alert(1)", "/?next=x", "/#x", "/%2f", "/\\evil", "/\n", `/closing-folders/${folderId}?q=1`, `/closing-folders/${folderId}#x`, `/closing-folders/${folderId}\r\n`, "/closing-folders/AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA", `/closing-folders/${folderId}/`, "/closing-folders/%32" ])("rejects unsafe return %j", (path) => { expect(safeReturnPath(path)).toBe("/"); });
+});
+
+describe("Sélection de la fiduciaire",()=>{
+  const first={tenantId:"11111111-1111-4111-8111-111111111111",tenantSlug:"a",tenantName:"Alpha"};
+  const second={tenantId:"22222222-2222-4222-8222-222222222222",tenantSlug:"b",tenantName:"Bêta"};
+  const profile={actor:{userId:"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"},memberships:[first,second],activeTenant:null,effectiveRoles:[]};
+  it("revalide le choix autorisé et conserve le contexte sur une relecture",async()=>{
+    const fetcher=vi.fn().mockResolvedValueOnce(bootstrap()).mockResolvedValueOnce(json(profile));
+    const session=coordinator(fetcher);await session.initialize();
+    expect(session.getSnapshot().mode).toBe("CONTEXT_REQUIRED");
+    await session.chooseTenant("absent");expect(fetcher).toHaveBeenCalledTimes(2);
+    const chosen={...profile,activeTenant:second,effectiveRoles:["REVIEWER"]};
+    fetcher.mockResolvedValueOnce(bootstrap()).mockResolvedValueOnce(json(chosen));
+    await session.chooseTenant(second.tenantId);
+    expect(new Headers(fetcher.mock.calls[3][1].headers).get("X-Tenant-Id")).toBe(second.tenantId);
+    expect(session.getSnapshot().meState).toMatchObject({kind:"ready",activeTenant:second,effectiveRoles:["REVIEWER"]});
+    fetcher.mockResolvedValueOnce(bootstrap()).mockResolvedValueOnce(json(chosen));await session.revalidate();
+    expect(new Headers(fetcher.mock.calls[5][1].headers).get("X-Tenant-Id")).toBe(second.tenantId);
+  });
+  it("revient au choix confirmé quand le serveur renvoie un autre tenant",async()=>{
+    const fetcher=vi.fn().mockResolvedValueOnce(bootstrap()).mockResolvedValueOnce(json(profile));
+    const session=coordinator(fetcher);await session.initialize();
+    fetcher.mockResolvedValueOnce(bootstrap()).mockResolvedValueOnce(json({...profile,activeTenant:first})).mockResolvedValueOnce(json(profile));
+    await session.chooseTenant(second.tenantId);
+    expect(session.getSnapshot().mode).toBe("CONTEXT_REQUIRED");
+    expect(session.getSnapshot().meState).toMatchObject({kind:"tenant_context_required",memberships:[first,second]});
+  });
 });

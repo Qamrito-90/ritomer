@@ -83,7 +83,7 @@ data class WorkpaperUpsertRequest(
   @field:NotBlank
   val noteText: String,
   val status: WorkpaperStatus,
-  val evidences: List<@Valid WorkpaperEvidenceRequest> = emptyList()
+  val evidences: List<@Valid WorkpaperEvidenceRequest> = emptyList(), val expectedBasis: String? = null, val expectedStatus: WorkpaperStatus? = null
 )
 
 data class WorkpaperEvidenceRequest(
@@ -103,7 +103,7 @@ data class WorkpaperEvidenceRequest(
 
 data class WorkpaperReviewDecisionRequest(
   val decision: WorkpaperStatus,
-  val comment: String?
+  val comment: String?, val expectedBasis: String? = null
 )
 
 @JsonInclude(JsonInclude.Include.ALWAYS)
@@ -148,6 +148,8 @@ data class WorkpaperItemResponse(
   val breakdownType: String,
   val isCurrentStructure: Boolean,
   val workpaper: WorkpaperDetailsResponse?,
+  val accountCodes: List<String>,
+  val reviewedImportVersion: Int?, val correctionRecipientName: String?, val changedSources: List<String>, val correctionRecipientId: UUID?, val adjustedNet: String?, val currentBasis: String?, val decisionOnCurrentBasis: Boolean?, val previousReviewedAmount: String?,
   val documents: List<DocumentSummaryResponse>,
   val documentVerificationSummary: DocumentVerificationSummaryResponse?
 )
@@ -189,6 +191,7 @@ data class WorkpaperEvidenceResponse(
   val checksumSha256: String?
 )
 
+@JsonInclude(JsonInclude.Include.ALWAYS)
 data class DocumentSummaryResponse(
   val id: String,
   val fileName: String,
@@ -209,7 +212,7 @@ private fun WorkpaperUpsertRequest.toCommand(): WorkpaperUpsertCommand =
   WorkpaperUpsertCommand(
     noteText = noteText,
     status = status,
-    evidences = evidences.map { it.toCommand() }
+    expectedBasis = expectedBasis, expectedStatus = expectedStatus, evidences = evidences.map { it.toCommand() }
   )
 
 private fun WorkpaperEvidenceRequest.toCommand(): WorkpaperEvidenceCommand =
@@ -227,7 +230,7 @@ private fun WorkpaperEvidenceRequest.toCommand(): WorkpaperEvidenceCommand =
 private fun WorkpaperReviewDecisionRequest.toCommand(): WorkpaperReviewDecisionCommand =
   WorkpaperReviewDecisionCommand(
     decision = decision,
-    comment = comment
+    expectedBasis = expectedBasis, comment = comment
   )
 
 private fun ClosingWorkpapers.toResponse(): ClosingWorkpapersResponse =
@@ -255,12 +258,16 @@ private fun WorkpaperSummaryCounts.toResponse(): WorkpaperSummaryCountsResponse 
 
 private fun WorkpaperItem.toResponse(): WorkpaperItemResponse =
   WorkpaperItemResponse(
+    correctionRecipientId = correctionRecipientId,
     anchorCode = anchorCode,
     anchorLabel = anchorLabel,
     summaryBucketCode = summaryBucketCode,
     statementKind = statementKind,
     breakdownType = breakdownType,
     isCurrentStructure = isCurrentStructure,
+    accountCodes = accountCodes, adjustedNet = adjustedNet, currentBasis = currentBasis,
+    reviewedImportVersion = reviewedImportVersion, correctionRecipientName = correctionRecipientName, changedSources = changedSources,
+    decisionOnCurrentBasis = decisionOnCurrentBasis, previousReviewedAmount = previousReviewedAmount,
     workpaper = workpaper?.toResponse(),
     documents = documents.map { it.toResponse() },
     documentVerificationSummary = documentVerificationSummary?.toResponse()

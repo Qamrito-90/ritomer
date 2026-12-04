@@ -108,7 +108,7 @@ class JdbcBalanceImportRepository(
              version,
              source_file_name,
              imported_at,
-             imported_by_user_id,
+             imported_by_user_id, (select u.display_name from app_user u where u.id=balance_import.imported_by_user_id) as imported_by_display_name,
              row_count,
              total_debit,
              total_credit
@@ -136,7 +136,7 @@ class JdbcBalanceImportRepository(
              version,
              source_file_name,
              imported_at,
-             imported_by_user_id,
+             imported_by_user_id, (select u.display_name from app_user u where u.id=balance_import.imported_by_user_id) as imported_by_display_name,
              row_count,
              total_debit,
              total_credit
@@ -184,6 +184,7 @@ class JdbcBalanceImportRepository(
         version = rs.getInt("version"),
         sourceFileName = rs.getString("source_file_name"),
         importedAt = rs.getObject("imported_at", OffsetDateTime::class.java),
+        importedByDisplayName = rs.getString("imported_by_display_name"),
         importedByUserId = rs.getObject("imported_by_user_id", UUID::class.java),
         rowCount = rs.getInt("row_count"),
         totalDebit = rs.getBigDecimal("total_debit"),

@@ -82,7 +82,8 @@ data class MinimalAnnexFinancialStatements(
   val latestImportVersion: Int,
   val taxonomyVersion: Int,
   val balanceSheet: StructuredBalanceSheetReadModel,
-  val incomeStatement: StructuredIncomeStatementReadModel
+  val incomeStatement: StructuredIncomeStatementReadModel,
+  @get:com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) val comparison: ch.qamwaq.ritomer.financials.access.StatementComparison? = null
 )
 
 data class MinimalAnnexWorkpaper(
@@ -125,8 +126,10 @@ class MinimalAnnexService(
   private val controlsReadModelAccess: ControlsReadModelAccess,
   private val structuredFinancialStatementsReadModelAccess: StructuredFinancialStatementsReadModelAccess,
   private val workpapersReadModelAccess: WorkpapersReadModelAccess,
-  private val exportPackRepository: ExportPackRepository
+  private val exportPackRepository: ExportPackRepository,
+  private val sourcePacks: ExportPackService? = null
 ) {
+  @org.springframework.transaction.annotation.Transactional(readOnly=true, isolation=org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
   fun getMinimalAnnex(access: TenantAccessContext, closingFolderId: UUID): MinimalAnnexReadModel {
     requireAnyRole(access, READ_ROLES, "minimal annex read")
     val closingFolder = closingFolderAccess.getRequired(access.tenantId, closingFolderId)
@@ -135,7 +138,13 @@ class MinimalAnnexService(
     val workpapers = workpapersReadModelAccess.getReadModel(access, closingFolderId)
     val latestExportPack = exportPackRepository.findByClosingFolder(access.tenantId, closingFolderId).firstOrNull()
 
-    val blockers = buildBlockers(controls, structuredStatements, workpapers, latestExportPack)
+    val initialBlockers = buildBlockers(controls, structuredStatements, workpapers, latestExportPack)
+    val basisWarnings = if (latestExportPack != null && (latestExportPack.basisJournalRevision!=null || structuredStatements.journalRevision!=null) && initialBlockers.none { it.code == "EXPORT_PACK_BASIS_MISMATCH" } &&
+        ((latestExportPack.basisJournalRevision?:0) != structuredStatements.journalRevision ||
+          try { sourcePacks?.matchesCurrentSource(access, latestExportPack) != true } catch (_: ExportPackConflictException) { true })) {
+      listOf(issue("EXPORT_PACK_BASIS_MISMATCH","Les sources ont changé depuis la génération du pack.","EXPORT_PACK",target("EXPORT_PACK",id=latestExportPack.id.toString())))
+    } else emptyList()
+    val blockers = initialBlockers + basisWarnings
     val warnings = buildWarnings(workpapers)
     val annex = if (blockers.isEmpty()) {
       buildAnnex(structuredStatements, workpapers)
@@ -252,7 +261,7 @@ class MinimalAnnexService(
 
     currentItems
       .mapNotNull { item -> item.workpaper?.let { item to it } }
-      .filter { (_, workpaper) -> workpaper.status != "REVIEWED" }
+      .filter { (item, workpaper) -> workpaper.status != "REVIEWED" || item.decisionOnCurrentBasis == false }
       .forEach { (item, workpaper) ->
         blockers += issue(
           code = "CURRENT_WORKPAPER_NOT_REVIEWED",
@@ -377,7 +386,7 @@ class MinimalAnnexService(
       "latestImportVersion is required when minimal annex is READY."
     }
     val currentItems = workpapers.items.sortedBy { it.anchorCode }
-    val documents = currentItems.flatMap { it.documents }
+    val documents = currentItems.flatMap { it.documents }.distinctBy { it.documentId }
 
     return MinimalAnnexContent(
       financialStatements = MinimalAnnexFinancialStatements(
@@ -385,7 +394,8 @@ class MinimalAnnexService(
         latestImportVersion = latestImportVersion,
         taxonomyVersion = structuredStatements.taxonomyVersion,
         balanceSheet = balanceSheet,
-        incomeStatement = incomeStatement
+        incomeStatement = incomeStatement,
+        comparison = structuredStatements.comparison
       ),
       workpapers = currentItems.map { it.toAnnexWorkpaper() },
       evidenceSummary = MinimalAnnexEvidenceSummary(

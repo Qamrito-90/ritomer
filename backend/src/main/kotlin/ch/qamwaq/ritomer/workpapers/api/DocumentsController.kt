@@ -137,12 +137,14 @@ data class DocumentErrorResponse(
 
 data class DocumentVerificationDecisionRequest(
   val decision: DocumentVerificationStatus,
-  val comment: String?
+  val comment: String?,
+  val anchorCode:String? = null
 )
 
 private fun DocumentVerificationDecisionRequest.toCommand(): DocumentVerificationDecisionCommand =
   DocumentVerificationDecisionCommand(
     decision = decision,
+    anchorCode = anchorCode,
     comment = comment
   )
 

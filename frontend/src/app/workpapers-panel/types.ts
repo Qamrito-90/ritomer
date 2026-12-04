@@ -5,11 +5,13 @@ import type {
 } from "../../lib/api/workpapers";
 
 export type WorkpaperDraft = {
+  comparisonRequired?: boolean;
   noteText: string;
   status: MakerWorkpaperStatus;
 };
 
 export type DocumentUploadDraft = {
+  files?: File[];
   file: File | null;
   selectedFileCount: number;
   sourceLabel: string;
@@ -28,8 +30,9 @@ export type WorkpaperDecisionDraft = {
 
 export type WorkpaperMutationState =
   | { kind: "idle" }
-  | { kind: "submitting" }
+  | { kind: "submitting"; automaticAnchor?:string }
   | { kind: "success"; refreshFailed: boolean }
+  | { kind: "save_diverged" }
   | { kind: "read_only_archived" }
   | { kind: "read_only_not_ready" }
   | { kind: "read_only_role" }

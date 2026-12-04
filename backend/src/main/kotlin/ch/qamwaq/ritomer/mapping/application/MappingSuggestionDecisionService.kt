@@ -68,6 +68,13 @@ class MappingSuggestionDecisionService(
   @Value("\${ritomer.ai.mapping-suggestions.enabled:false}")
   private val mappingSuggestionsEnabled: Boolean
 ) {
+  fun receipt(access:TenantAccessContext,closingFolderId:UUID,accountCode:String,key:String?):MappingSuggestionDecisionResult? {
+    requireAnyRole(access,WRITE_ROLES)
+    closingFolderAccess.getRequired(access.tenantId,closingFolderId)
+    val record=decisionRequestRepository.findReceipt(access.tenantId,closingFolderId,normalizeRequiredText(accountCode,"accountCode",64),normalizeIdempotencyKey(key),access.actorUserId)
+    return record?.takeIf { it.completedAt!=null && it.resultKind!=MappingSuggestionDecisionResultKind.PENDING }?.toDecisionResult()
+  }
+
   fun recordDecision(
     access: TenantAccessContext,
     closingFolderId: UUID,
@@ -109,7 +116,7 @@ class MappingSuggestionDecisionService(
         ) ?: error("Mapping suggestion decision idempotency row was not found after reservation.")
 
         if (!newlyInserted) {
-          if (request.canonicalPayloadHash != canonicalPayloadHash) {
+          if (request.actorUserId != access.actorUserId || request.canonicalPayloadHash != canonicalPayloadHash) {
             throw MappingSuggestionDecisionConflictException(
               "Idempotency-Key is already bound to a different canonical payload."
             )

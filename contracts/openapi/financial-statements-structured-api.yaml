@@ -164,6 +164,37 @@ paths:
           description: Closing folder absent or outside tenant
 components:
   schemas:
+    ComparisonPeriodBasis:
+      type: object
+      required: [period, taxonomyVersion]
+      properties:
+        period:
+          type: object
+          required: [id, start, end]
+          properties:
+            id: { type: string, format: uuid }
+            start: { type: string, format: date }
+            end: { type: string, format: date }
+        importVersion: { type: [integer, "null"] }
+        taxonomyVersion: { type: integer }
+        journalRevision: { type: [integer, "null"] }
+        currency: { type: [string, "null"] }
+    StatementComparison:
+      type: object
+      required: [current, amounts]
+      properties:
+        current: { $ref: '#/components/schemas/ComparisonPeriodBasis' }
+        prior: { $ref: '#/components/schemas/ComparisonPeriodBasis' }
+        reason: { type: [string, "null"] }
+        amounts:
+          type: object
+          additionalProperties:
+            type: object
+            required: [imported, adjustment]
+            properties:
+              imported: { type: string }
+              adjustment: { type: string }
+              prior: { type: [string, "null"] }
     StructuredFinancialStatements:
       type: object
       required:
@@ -201,6 +232,13 @@ components:
         taxonomyVersion:
           type: integer
           minimum: 1
+        comparison: { $ref: "#/components/schemas/StatementComparison" }
+        presentationRevisions: { type: object, additionalProperties: { type: integer, minimum: 1 } }
+        journalRevision:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Révision des mouvements appliqués sur cet import lorsque le journal est actif.
         latestImportVersion:
           type: [integer, "null"]
           minimum: 1

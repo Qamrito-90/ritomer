@@ -23,6 +23,7 @@ import ch.qamwaq.ritomer.financials.application.StructuredStatementBreakdown
 import ch.qamwaq.ritomer.financials.application.StructuredStatementGroup
 import ch.qamwaq.ritomer.financials.application.UnmappedBalanceImpact
 import ch.qamwaq.ritomer.identity.access.TenantAccessContext
+import ch.qamwaq.ritomer.closing.access.PeriodIdentity
 import java.math.BigDecimal
 import java.util.UUID
 import org.springframework.stereotype.Service
@@ -38,7 +39,9 @@ data class FinancialSummaryReadModel(
   val nextAction: FinancialSummaryNextActionReadModel?,
   val unmappedBalanceImpact: UnmappedBalanceImpactReadModel,
   val balanceSheetSummary: BalanceSheetSummaryReadModel?,
-  val incomeStatementSummary: IncomeStatementSummaryReadModel?
+  val incomeStatementSummary: IncomeStatementSummaryReadModel?,
+  @get:com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+  val journalRevision: Long? = null
 )
 
 data class FinancialSummaryCoverageReadModel(
@@ -93,7 +96,11 @@ data class StructuredFinancialStatementsReadModel(
   val blockers: List<StructuredFinancialBlockerReadModel>,
   val nextAction: StructuredFinancialNextActionReadModel?,
   val balanceSheet: StructuredBalanceSheetReadModel?,
-  val incomeStatement: StructuredIncomeStatementReadModel?
+  val incomeStatement: StructuredIncomeStatementReadModel?,
+  @get:com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+  val journalRevision: Long? = null,
+  @get:com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) val comparison:StatementComparison?=null,
+  @get:com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) val presentationRevisions:Map<String,Int>?=null
 )
 
 data class StructuredFinancialCoverageReadModel(
@@ -183,6 +190,7 @@ private fun ClosingFinancialSummary.toReadModel(): FinancialSummaryReadModel =
     readiness = readiness,
     statementState = statementState.toResponseValue(),
     latestImportVersion = latestImportVersion,
+    journalRevision = journalRevision,
     coverage = coverage.toReadModel(),
     blockers = blockers.map { it.toReadModel() },
     nextAction = nextAction?.toReadModel(),
@@ -239,6 +247,7 @@ private fun ClosingStructuredFinancialStatements.toReadModel(): StructuredFinanc
     isStatutory = isStatutory,
     taxonomyVersion = taxonomyVersion,
     latestImportVersion = latestImportVersion,
+    journalRevision = journalRevision, comparison=comparison,presentationRevisions=presentationRevisions,
     coverage = coverage.toReadModel(),
     blockers = blockers.map { it.toReadModel() },
     nextAction = nextAction?.toReadModel(),
@@ -311,3 +320,7 @@ private fun StructuredFinancialStatementState.toResponseValue(): String = name
 private fun StructuredFinancialPresentationType.toResponseValue(): String = name
 
 private fun BigDecimal.toApiDecimal(): String = stripTrailingZeros().toPlainString()
+
+data class StatementBasis(val period:PeriodIdentity,val importVersion:Int?,val taxonomyVersion:Int,val journalRevision:Long?,val currency:String?)
+data class ComparedAmount(val imported:String,val adjustment:String,val prior:String?)
+data class StatementComparison(val current:StatementBasis,val prior:StatementBasis?,val reason:String?,val amounts:Map<String,ComparedAmount>)

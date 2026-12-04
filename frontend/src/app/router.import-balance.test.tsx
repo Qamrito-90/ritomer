@@ -507,7 +507,7 @@ function primeReadyClosingRoute(
   }
 ) {
   fetchMock
-    .mockResolvedValueOnce(jsonResponse(200, { activeTenant: ACTIVE_TENANT }))
+    .mockResolvedValueOnce(jsonResponse(200, { activeTenant: ACTIVE_TENANT, effectiveRoles: ["ACCOUNTANT"] }))
     .mockResolvedValueOnce(jsonResponse(200, closingFolder))
     .mockResolvedValueOnce(jsonResponse(200, controls))
     .mockResolvedValueOnce(jsonResponse(200, INITIAL_MANUAL_MAPPING))
@@ -527,7 +527,7 @@ function primeReadyClosingRoute(
 async function waitForClosingRouteReady() {
   const user = userEvent.setup();
 
-  expect(await screen.findByText("Dossier courant")).toBeInTheDocument();
+  expect(await screen.findByRole("main", { name: "Dossier courant" })).toBeInTheDocument();
   expect(await screen.findByText("Import balance")).toBeInTheDocument();
   expect(await screen.findByText("Mapping manuel")).toBeInTheDocument();
   expect(await screen.findByText("Etat de preparation")).toBeInTheDocument();
@@ -540,16 +540,31 @@ async function waitForClosingRouteReady() {
 
   await user.click(screen.getByRole("tab", { name: "Import" }));
   expect(await screen.findByRole("heading", { name: "Revue des imports balance" })).toBeInTheDocument();
-  expect(screen.getByText("Nouvel import CSV")).toBeInTheDocument();
+  expect(screen.getByRole("tabpanel",{name:"Import"})).toBeInTheDocument();
   expect(screen.queryByRole("heading", { name: "Upload CSV" })).not.toBeInTheDocument();
 }
 
 function getImportInput() {
-  return screen.getByLabelText("Fichier CSV") as HTMLInputElement;
+  return screen.getByLabelText("Fichier CSV ou TSV") as HTMLInputElement;
 }
 
 function getImportButton() {
-  return screen.getByRole("button", { name: "Importer la balance" });
+  return screen.getByRole("button", { name: "Vérifier la balance" });
+}
+
+const VALID_CSV = "accountCode,accountLabel,debit,credit\n1000,Caisse,10,0\n2000,Dettes,0,10";
+
+async function confirmPreview(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(getImportButton());
+  await user.click(await screen.findByRole("button", { name: "Importer cette balance" }));
+}
+
+function previewResponse() {
+  return jsonResponse(200, {
+    closingFolderId: CLOSING_FOLDER.id, baseVersion: 2, digest: "a".repeat(64),
+    totalDebit: "10", totalCredit: "10", lines: INITIAL_MANUAL_MAPPING.lines,
+    diff: { version: 3, previousVersion: 2, added: [], removed: [], changed: [] }
+  });
 }
 
 function getRequestPaths(fetchMock: ReturnType<typeof vi.fn>) {
@@ -631,7 +646,7 @@ describe("router import balance", () => {
     renderClosingRoute();
     await waitForClosingRouteReady();
 
-    expect(await screen.findByText("aucun fichier selectionne")).toBeInTheDocument();
+    expect(screen.queryByRole("button",{name:"Importer cette balance"})).toBeNull();
     expect(getImportButton()).toBeDisabled();
     expect(fetchMock).toHaveBeenCalledTimes(13);
     expectNoForbiddenImportCalls(getRequestPaths(fetchMock));
@@ -647,7 +662,7 @@ describe("router import balance", () => {
     expect(await screen.findByText("Balance courante et historique")).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Import courant, historique et comparaison N/N-1 disponibles pour une revue rapide."
+        "Import courant, historique et comparaison des versions d’import disponibles pour une revue rapide."
       )
     ).toBeInTheDocument();
     expect(screen.getByText("Resume courant")).toBeInTheDocument();
@@ -662,11 +677,11 @@ describe("router import balance", () => {
     expect(screen.getByRole("columnheader", { name: "Apres debit/credit" })).toBeInTheDocument();
     expect(screen.getAllByText("v2").length).toBeGreaterThan(0);
     expect(screen.getAllByText("v1").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("CHF 200.00").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("CHF 100.00").length).toBeGreaterThan(0);
-    expect(screen.getByText("CHF 0.00 / CHF 100.00")).toBeInTheDocument();
-    expect(screen.getByText("CHF 50.00 / CHF 0.00")).toBeInTheDocument();
-    expect(screen.getByText("CHF 100.00 / CHF 0.00")).toBeInTheDocument();
+    expect(screen.getAllByText("200.00").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("100.00").length).toBeGreaterThan(0);
+    expect(screen.getByText("0.00 / 100.00")).toBeInTheDocument();
+    expect(screen.getByText("50.00 / 0.00")).toBeInTheDocument();
+    expect(screen.getByText("100.00 / 0.00")).toBeInTheDocument();
     expect(screen.getByText("Ajoutees 1")).toBeInTheDocument();
     expect(screen.getByText("Supprimees 0")).toBeInTheDocument();
     expect(screen.getByText("Modifiees 1")).toBeInTheDocument();
@@ -751,22 +766,22 @@ describe("router import balance", () => {
 
     expect(
       await screen.findByText(
-        "Import courant et historique disponibles. La comparaison N/N-1 apparaitra apres un nouvel import."
+        "Import courant et historique disponibles. La comparaison des versions d’import apparaitra apres un nouvel import."
       )
     ).toBeInTheDocument();
     expect(
       screen.queryByText(
-        "Import courant, historique et comparaison N/N-1 disponibles pour une revue rapide."
+        "Import courant, historique et comparaison des versions d’import disponibles pour une revue rapide."
       )
     ).not.toBeInTheDocument();
     expect(
       screen.queryByText(
-        "Import courant, historique et comparaison N/N-1 visibles pour une revue rapide."
+        "Import courant, historique et comparaison des versions d’import visibles pour une revue rapide."
       )
     ).not.toBeInTheDocument();
     expect(screen.queryByText(/comparaison N\/N-1 (visibles|disponibles)/i)).not.toBeInTheDocument();
     expect(
-      await screen.findByText("La comparaison N/N-1 sera disponible apres un nouvel import.")
+      await screen.findByText("La comparaison des versions d’import sera disponible apres un nouvel import.")
     ).toBeInTheDocument();
     expectNoForbiddenImportCalls(getRequestPaths(fetchMock));
   });
@@ -781,7 +796,7 @@ describe("router import balance", () => {
     renderClosingRoute();
     await waitForClosingRouteReady();
 
-    expect(await screen.findByText("comparaison N/N-1 indisponible")).toBeInTheDocument();
+    expect(await screen.findByText("comparaison des versions d’import indisponible")).toBeInTheDocument();
     expectNoForbiddenImportCalls(getRequestPaths(fetchMock));
   });
 
@@ -800,7 +815,7 @@ describe("router import balance", () => {
     renderClosingRoute();
     await waitForClosingRouteReady();
 
-    expect(await screen.findByText("comparaison N/N-1 bloquee par securite")).toBeInTheDocument();
+    expect(await screen.findByText("comparaison des versions d’import bloquee par securite")).toBeInTheDocument();
     expectNoForbiddenImportCalls(getRequestPaths(fetchMock));
   });
 
@@ -812,9 +827,9 @@ describe("router import balance", () => {
     renderClosingRoute();
     await waitForClosingRouteReady();
 
-    await user.upload(getImportInput(), new File(["csv"], "balance.csv", { type: "text/plain" }));
+    await user.upload(getImportInput(), new File([VALID_CSV], "balance.csv", { type: "text/plain" }));
 
-    expect(await screen.findByText("fichier pret : balance.csv")).toBeInTheDocument();
+    expect(await screen.findByRole("combobox",{name:"Compte"})).toHaveValue("0");
     expect(getImportButton()).toBeEnabled();
     expect(fetchMock).toHaveBeenCalledTimes(13);
   });
@@ -827,9 +842,9 @@ describe("router import balance", () => {
     renderClosingRoute();
     await waitForClosingRouteReady();
 
-    await user.upload(getImportInput(), new File(["csv"], "balance.CSV", { type: "text/plain" }));
+    await user.upload(getImportInput(), new File([VALID_CSV], "balance.CSV", { type: "text/plain" }));
 
-    expect(await screen.findByText("fichier pret : balance.CSV")).toBeInTheDocument();
+    expect(await screen.findByRole("combobox",{name:"Compte"})).toHaveValue("0");
     expect(getImportButton()).toBeEnabled();
     expect(fetchMock).toHaveBeenCalledTimes(13);
   });
@@ -847,7 +862,7 @@ describe("router import balance", () => {
 
     await user.upload(getImportInput(), new File(["pdf"], "balance.pdf", { type: "application/pdf" }));
 
-    expect(await screen.findByText("fichier CSV requis")).toBeInTheDocument();
+    expect(await screen.findByText("Choisissez un fichier CSV ou TSV.")).toBeInTheDocument();
     expect(getImportButton()).toBeDisabled();
     expect(fetchMock).toHaveBeenCalledTimes(13);
   });
@@ -856,6 +871,7 @@ describe("router import balance", () => {
     const fetchMock = vi.mocked(global.fetch);
     const user = userEvent.setup();
     primeReadyClosingRoute(fetchMock);
+    fetchMock.mockResolvedValueOnce(previewResponse());
     fetchMock.mockResolvedValueOnce(jsonResponse(401, {}));
 
     renderClosingRoute();
@@ -863,13 +879,13 @@ describe("router import balance", () => {
 
     await user.upload(
       getImportInput(),
-      new File(["csv"], "balance.csv", { type: "application/octet-stream" })
+      new File([VALID_CSV], "balance.csv", { type: "application/octet-stream" })
     );
-    await user.click(getImportButton());
+    await confirmPreview(user);
 
     expect(await screen.findByText("authentification requise")).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledTimes(14);
-    expect(fetchMock.mock.calls[13]?.[0]).toBe(
+    expect(fetchMock).toHaveBeenCalledTimes(15);
+    expect(fetchMock.mock.calls[14]?.[0]).toBe(
       `/api/closing-folders/${CLOSING_FOLDER.id}/imports/balance`
     );
   });
@@ -882,8 +898,8 @@ describe("router import balance", () => {
     await waitForClosingRouteReady();
 
     expect(await screen.findByText("dossier archive, import impossible")).toBeInTheDocument();
-    expect(getImportInput()).toBeDisabled();
-    expect(getImportButton()).toBeDisabled();
+    expect(screen.queryByLabelText("Fichier CSV ou TSV")).toBeNull();
+    expect(screen.queryByRole("button", {name: "Importer cette balance"})).toBeNull();
     expect(fetchMock).toHaveBeenCalledTimes(13);
   });
 
@@ -891,38 +907,42 @@ describe("router import balance", () => {
     const fetchMock = vi.mocked(global.fetch);
     const user = userEvent.setup();
     primeReadyClosingRoute(fetchMock);
+    fetchMock.mockResolvedValueOnce(previewResponse());
     fetchMock.mockImplementationOnce(() => new Promise(() => {}));
 
     renderClosingRoute();
     await waitForClosingRouteReady();
 
-    await user.upload(getImportInput(), new File(["csv"], "balance.csv"));
-    await user.click(getImportButton());
+    await user.upload(getImportInput(), new File([VALID_CSV], "balance.csv"));
+    await confirmPreview(user);
 
     expect(screen.getByText("import balance en cours")).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledTimes(14);
+    expect(fetchMock).toHaveBeenCalledTimes(15);
   });
 
   it("renders timeout import on a timeout failure", async () => {
     const fetchMock = vi.mocked(global.fetch);
     const user = userEvent.setup();
     primeReadyClosingRoute(fetchMock);
+    fetchMock.mockResolvedValueOnce(previewResponse());
     fetchMock.mockRejectedValueOnce(new Error("timeout"));
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, []));
 
     renderClosingRoute();
     await waitForClosingRouteReady();
 
-    await user.upload(getImportInput(), new File(["csv"], "balance.csv"));
-    await user.click(getImportButton());
+    await user.upload(getImportInput(), new File([VALID_CSV], "balance.csv"));
+    await confirmPreview(user);
 
-    expect(await screen.findByText("import trop long, reessayer avant de poursuivre")).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledTimes(14);
+    expect(await screen.findByText("Résultat de l’import non confirmé.")).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(16);
   });
 
   it("keeps the success visible and refreshes dossier plus core downstream surfaces after a valid 201", async () => {
     const fetchMock = vi.mocked(global.fetch);
     const user = userEvent.setup();
     primeReadyClosingRoute(fetchMock);
+    fetchMock.mockResolvedValueOnce(previewResponse());
     fetchMock
       .mockResolvedValueOnce(
         jsonResponse(201, {
@@ -944,8 +964,8 @@ describe("router import balance", () => {
     renderClosingRoute();
     await waitForClosingRouteReady();
 
-    await user.upload(getImportInput(), new File(["csv"], "balance.csv"));
-    await user.click(getImportButton());
+    await user.upload(getImportInput(), new File([VALID_CSV], "balance.csv"));
+    await confirmPreview(user);
 
     expect(await screen.findByText("balance importee avec succes")).toBeInTheDocument();
     const importSuccessBlock = screen.getByText("balance importee avec succes").closest("div");
@@ -955,10 +975,12 @@ describe("router import balance", () => {
     expect(await screen.findByText("Closing FY26 refreshed")).toBeInTheDocument();
     expect(screen.getByText("EXT-26-R")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("tab", { name: "Controles" }));
+    await user.click(screen.getByRole("tab", { name: "Revue" }));
     const readinessBlock = screen.getByRole("heading", { name: "Etat de preparation" }).closest("section");
     expect(readinessBlock).not.toBeNull();
     expectDefinitionValue(readinessBlock as HTMLElement, "version d import", "4");
+    await user.click(screen.getByRole("tab", { name: "Revue" }));
+    await user.click(screen.getByRole("button", { name: "Tous les contrôles" }));
     expect(screen.getByText("Latest valid balance import version 4 is available.")).toBeInTheDocument();
     expect(screen.queryByText("Latest valid balance import version 2 is available.")).not.toBeInTheDocument();
 
@@ -966,14 +988,14 @@ describe("router import balance", () => {
     expect(await screen.findByLabelText("ligne mapping 3000")).toBeInTheDocument();
     expect(screen.getAllByText("Sales refreshed").length).toBeGreaterThan(0);
 
-    await user.click(screen.getByRole("tab", { name: "Previsualisations" }));
+    await user.click(screen.getByRole("tab", { name: "États" }));
     expect(screen.getByText("etat previsualisation : previsualisation prete")).toBeInTheDocument();
     expect(screen.getAllByText("resultat net : 300").length).toBeGreaterThan(0);
     expect(screen.getByText("etat previsualisation structuree : previsualisation prete")).toBeInTheDocument();
     expect(screen.getByText("total produits : 300")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("tab", { name: "Preuves" }));
-    const evidencePanel = await screen.findByRole("tabpanel", { name: "Preuves" });
+    await user.click(screen.getByRole("tab", { name: "Justifications" }));
+    const evidencePanel = await screen.findByRole("tabpanel", { name: "Justifications" });
     const summaryBlock = within(evidencePanel)
       .getByText("Synthese Justifications / Preuves")
       .closest("section");
@@ -1002,6 +1024,7 @@ describe("router import balance", () => {
       `/api/closing-folders/${CLOSING_FOLDER.id}/export-packs`,
       `/api/closing-folders/${CLOSING_FOLDER.id}/minimal-annex`,
       `/api/closing-folders/${CLOSING_FOLDER.id}/imports/balance/versions/2/diff-previous`,
+      `/api/closing-folders/${CLOSING_FOLDER.id}/imports/balance/preview`,
       `/api/closing-folders/${CLOSING_FOLDER.id}/imports/balance`,
       `/api/closing-folders/${CLOSING_FOLDER.id}`,
       `/api/closing-folders/${CLOSING_FOLDER.id}/controls`,
@@ -1020,6 +1043,7 @@ describe("router import balance", () => {
     const fetchMock = vi.mocked(global.fetch);
     const user = userEvent.setup();
     primeReadyClosingRoute(fetchMock);
+    fetchMock.mockResolvedValueOnce(previewResponse());
     fetchMock
       .mockResolvedValueOnce(
         jsonResponse(201, {
@@ -1041,26 +1065,29 @@ describe("router import balance", () => {
     renderClosingRoute();
     await waitForClosingRouteReady();
 
-    await user.upload(getImportInput(), new File(["csv"], "balance.csv"));
-    await user.click(getImportButton());
+    await user.upload(getImportInput(), new File([VALID_CSV], "balance.csv"));
+    await confirmPreview(user);
 
     expect(await screen.findByText("balance importee avec succes")).toBeInTheDocument();
     expect(screen.getByText("rafraichissement dossier impossible")).toBeInTheDocument();
     expect(screen.getByText("Closing FY26")).toBeInTheDocument();
     expect(screen.queryByText("Closing FY26 refreshed")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Revue" }));
+    await user.click(screen.getByRole("button", { name: "Tous les contrôles" }));
     expect(screen.getByText("Latest valid balance import version 2 is available.")).toBeInTheDocument();
     expect(screen.getByText("etat previsualisation : previsualisation partielle")).toBeInTheDocument();
     expect(
       await screen.findByText("Suggestions pretes pour revue humaine. Aucune decision automatique.")
     ).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledTimes(23);
+    expect(fetchMock).toHaveBeenCalledTimes(24);
     expectNoForbiddenImportCalls(getRequestPaths(fetchMock), 2, 2, 2, 2);
   });
 
-  it("keeps the import success visible, refreshes the dossier, and preserves the last controls render when the controls refresh fails", async () => {
+  it("keeps the import success visible, refreshes the dossier, and withdraws the previous controls when the controls refresh fails", async () => {
     const fetchMock = vi.mocked(global.fetch);
     const user = userEvent.setup();
     primeReadyClosingRoute(fetchMock);
+    fetchMock.mockResolvedValueOnce(previewResponse());
     fetchMock
       .mockResolvedValueOnce(
         jsonResponse(201, {
@@ -1082,20 +1109,22 @@ describe("router import balance", () => {
     renderClosingRoute();
     await waitForClosingRouteReady();
 
-    await user.upload(getImportInput(), new File(["csv"], "balance.csv"));
-    await user.click(getImportButton());
+    await user.upload(getImportInput(), new File([VALID_CSV], "balance.csv"));
+    await confirmPreview(user);
 
     expect(await screen.findByText("balance importee avec succes")).toBeInTheDocument();
     expect(screen.getByText("rafraichissement controles impossible")).toBeInTheDocument();
     expect(await screen.findByText("Closing FY26 refreshed")).toBeInTheDocument();
     expect(screen.getByText("EXT-26-R")).toBeInTheDocument();
-    expect(screen.getByText("Latest valid balance import version 2 is available.")).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Revue" }));
+    expect(screen.getByText("erreur serveur controles")).toBeInTheDocument();
+    expect(screen.queryByText("Latest valid balance import version 2 is available.")).not.toBeInTheDocument();
     expect(screen.queryByText("Latest valid balance import version 4 is available.")).not.toBeInTheDocument();
     expect(await screen.findByText("etat previsualisation : previsualisation prete")).toBeInTheDocument();
     expect(
       await screen.findByText("Suggestions pretes pour revue humaine. Aucune decision automatique.")
     ).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledTimes(23);
+    expect(fetchMock).toHaveBeenCalledTimes(24);
     expectNoForbiddenImportCalls(getRequestPaths(fetchMock), 2, 2, 2, 2);
   });
 
@@ -1103,6 +1132,7 @@ describe("router import balance", () => {
     const fetchMock = vi.mocked(global.fetch);
     const user = userEvent.setup();
     primeReadyClosingRoute(fetchMock);
+    fetchMock.mockResolvedValueOnce(previewResponse());
     fetchMock
       .mockResolvedValueOnce(
         jsonResponse(201, {
@@ -1124,8 +1154,8 @@ describe("router import balance", () => {
     renderClosingRoute();
     await waitForClosingRouteReady();
 
-    await user.upload(getImportInput(), new File(["csv"], "balance.csv"));
-    await user.click(getImportButton());
+    await user.upload(getImportInput(), new File([VALID_CSV], "balance.csv"));
+    await confirmPreview(user);
 
     expect(await screen.findByText("balance importee avec succes")).toBeInTheDocument();
     expect(screen.getByText("rafraichissement historique imports impossible")).toBeInTheDocument();
@@ -1138,6 +1168,7 @@ describe("router import balance", () => {
     const fetchMock = vi.mocked(global.fetch);
     const user = userEvent.setup();
     primeReadyClosingRoute(fetchMock);
+    fetchMock.mockResolvedValueOnce(previewResponse());
     fetchMock
       .mockResolvedValueOnce(
         jsonResponse(201, {
@@ -1159,13 +1190,13 @@ describe("router import balance", () => {
     renderClosingRoute();
     await waitForClosingRouteReady();
 
-    await user.upload(getImportInput(), new File(["csv"], "balance.csv"));
-    await user.click(getImportButton());
+    await user.upload(getImportInput(), new File([VALID_CSV], "balance.csv"));
+    await confirmPreview(user);
 
     expect(await screen.findByText("balance importee avec succes")).toBeInTheDocument();
     expect(screen.queryByText("rafraichissement historique imports impossible")).not.toBeInTheDocument();
     expect(screen.getByText("rafraichissement diff import impossible")).toBeInTheDocument();
-    expect(await screen.findByText("comparaison N/N-1 indisponible")).toBeInTheDocument();
+    expect(await screen.findByText("comparaison des versions d’import indisponible")).toBeInTheDocument();
     expectNoForbiddenImportCalls(getRequestPaths(fetchMock), 2, 2, 2, 2, 2, 2);
   });
 
@@ -1173,6 +1204,7 @@ describe("router import balance", () => {
     const fetchMock = vi.mocked(global.fetch);
     const user = userEvent.setup();
     primeReadyClosingRoute(fetchMock);
+    fetchMock.mockResolvedValueOnce(previewResponse());
     fetchMock.mockResolvedValueOnce(
       jsonResponse(201, {
         version: 4,
@@ -1183,23 +1215,24 @@ describe("router import balance", () => {
     renderClosingRoute();
     await waitForClosingRouteReady();
 
-    const file = new File(["csv"], "balance.csv");
+    const file = new File([VALID_CSV], "balance.csv");
 
     await user.upload(getImportInput(), file);
-    await user.click(getImportButton());
+    await confirmPreview(user);
 
     expect(
-      await screen.findByText("import bloque par securite, donnees de retour incoherentes")
+      await screen.findByText("Résultat de l’import non confirmé.")
     ).toBeInTheDocument();
     expect(getImportInput().files?.[0]?.name).toBe("balance.csv");
-    expect(getImportButton()).toBeEnabled();
-    expect(fetchMock).toHaveBeenCalledTimes(14);
+    expect(getImportButton()).toBeDisabled();
+    expect(fetchMock).toHaveBeenCalledTimes(16);
   });
 
   it("renders import invalide, the backend message, and ordered 400 errors on a structured bad request", async () => {
     const fetchMock = vi.mocked(global.fetch);
     const user = userEvent.setup();
     primeReadyClosingRoute(fetchMock);
+    fetchMock.mockResolvedValueOnce(previewResponse());
     fetchMock.mockResolvedValueOnce(
       jsonResponse(400, {
         message: "CSV validation failed",
@@ -1231,8 +1264,8 @@ describe("router import balance", () => {
     renderClosingRoute();
     await waitForClosingRouteReady();
 
-    await user.upload(getImportInput(), new File(["csv"], "balance.csv"));
-    await user.click(getImportButton());
+    await user.upload(getImportInput(), new File([VALID_CSV], "balance.csv"));
+    await confirmPreview(user);
 
     expect(await screen.findByText("import invalide")).toBeInTheDocument();
     expect(screen.getByText("CSV validation failed")).toBeInTheDocument();
@@ -1246,13 +1279,14 @@ describe("router import balance", () => {
       "accountLabel : label missing",
       "totals mismatch"
     ]);
-    expect(fetchMock).toHaveBeenCalledTimes(14);
+    expect(fetchMock).toHaveBeenCalledTimes(15);
   });
 
   it("renders import indisponible on an unusable 400 payload", async () => {
     const fetchMock = vi.mocked(global.fetch);
     const user = userEvent.setup();
     primeReadyClosingRoute(fetchMock);
+    fetchMock.mockResolvedValueOnce(previewResponse());
     fetchMock.mockResolvedValueOnce(
       jsonResponse(400, {
         errors: []
@@ -1262,39 +1296,41 @@ describe("router import balance", () => {
     renderClosingRoute();
     await waitForClosingRouteReady();
 
-    await user.upload(getImportInput(), new File(["csv"], "balance.csv"));
-    await user.click(getImportButton());
+    await user.upload(getImportInput(), new File([VALID_CSV], "balance.csv"));
+    await confirmPreview(user);
 
     expect(await screen.findByText("import indisponible")).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledTimes(14);
+    expect(fetchMock).toHaveBeenCalledTimes(15);
   });
 
   it.each([
     { response: () => Promise.resolve(jsonResponse(401, {})), text: "authentification requise" },
     { response: () => Promise.resolve(jsonResponse(403, {})), text: "acces import refuse" },
     { response: () => Promise.resolve(jsonResponse(404, {})), text: "dossier introuvable" },
-    { response: () => Promise.resolve(jsonResponse(409, {})), text: "dossier archive, import impossible" },
+    { response: () => Promise.resolve(jsonResponse(409, {})), text: "Le dossier ou sa base a changé. Relisez l’historique et refaites l’aperçu." },
     {
       response: () => Promise.resolve(jsonResponse(500, {})),
-      text: "import indisponible cote serveur, reessayer avant la revue"
+      uncertain: true, text: "Résultat de l’import non confirmé."
     },
     {
       response: () => Promise.reject(new Error("network")),
-      text: "import non transmis, verifier la connexion puis reessayer"
+      uncertain: true, text: "Résultat de l’import non confirmé."
     }
-  ])("renders the exact import error state $text", async ({ response, text }) => {
+  ])("renders the exact import error state $text", async ({ response, text, uncertain }) => {
     const fetchMock = vi.mocked(global.fetch);
     const user = userEvent.setup();
     primeReadyClosingRoute(fetchMock);
+    fetchMock.mockResolvedValueOnce(previewResponse());
     fetchMock.mockImplementationOnce(response);
+    if (uncertain) fetchMock.mockResolvedValueOnce(jsonResponse(200, []));
 
     renderClosingRoute();
     await waitForClosingRouteReady();
 
-    await user.upload(getImportInput(), new File(["csv"], "balance.csv"));
-    await user.click(getImportButton());
+    await user.upload(getImportInput(), new File([VALID_CSV], "balance.csv"));
+    await confirmPreview(user);
 
     expect(await screen.findByText(text)).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledTimes(14);
+    expect(fetchMock).toHaveBeenCalledTimes(uncertain ? 16 : 15);
   });
 });

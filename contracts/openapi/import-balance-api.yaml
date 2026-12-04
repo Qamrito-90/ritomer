@@ -27,7 +27,14 @@ paths:
             schema:
               type: object
               required: [file]
+              dependentRequired:
+                expectedBase: [expectedDigest]
+                expectedDigest: [expectedBase]
               properties:
+                currency: { type: string, pattern: "^[A-Z]{3}$" }
+                currencyBinding: { type: string, pattern: "^[0-9a-f]{64}$" }
+                expectedBase: { type: integer, minimum: 0, description: "Version active observée. Zéro pour le premier import." }
+                expectedDigest: { type: string, pattern: '^[0-9a-f]{64}$', description: "SHA-256 des octets CSV normalisés contrôlés." }
                 file:
                   type: string
                   format: binary
@@ -53,7 +60,55 @@ paths:
         "404":
           description: Closing folder absent or outside tenant
         "409":
-          description: Closing folder archived and not importable
+          description: Closing folder archived, preview base changed, or preview digest mismatch
+  /api/closing-folders/{closingFolderId}/imports/balance/preview:
+    post:
+      operationId: previewBalanceImport
+      summary: Contrôler les mêmes octets que la confirmation et comparer à la balance active, sans écriture.
+      security:
+        - cookieSession: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - { in: path, name: closingFolderId, required: true, schema: { type: string, format: uuid } }
+        - { in: header, name: X-Tenant-Id, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                currency: { type: string, pattern: "^[A-Z]{3}$" }
+                file: { type: string, format: binary }
+      responses:
+        "200":
+          description: Montants décimaux exacts et comparaison avec la version active.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [closingFolderId, baseVersion, digest, totalDebit, totalCredit, lines, diff]
+                properties:
+                  closingFolderId: { type: string, format: uuid }
+                  currency: { type: [string, "null"] }
+                  currencyBinding: { type: [string, "null"] }
+                  baseVersion: { type: integer, minimum: 0 }
+                  digest: { type: string, pattern: '^[0-9a-f]{64}$' }
+                  totalDebit: { type: string }
+                  totalCredit: { type: string }
+                  lines: { type: array, items: { $ref: '#/components/schemas/BalanceImportLine' } }
+                  diff: { $ref: '#/components/schemas/BalanceImportDiff' }
+        "400":
+          description: Source invalide ou déséquilibrée. Invalid input, INVALID_TENANT_HEADER, AMBIGUOUS_CREDENTIALS or REQUEST_REJECTED.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BalanceImportError' }
+        "401": { description: Authentication required or SESSION_EXPIRED. }
+        "403": { description: ACCESS_DENIED or ACCESS_REVOKED. Unsafe session commands can return CSRF_REJECTED. }
+        "404": { description: Dossier introuvable. }
+        "409": { description: Dossier archivé. }
   /api/closing-folders/{closingFolderId}/imports/balance/versions:
     get:
       operationId: listBalanceImportVersions
@@ -158,10 +213,12 @@ components:
       type: object
       required: [importId, version, closingFolderId, importedAt, importedByUserId, rowCount, totalDebit, totalCredit]
       properties:
+        currency: { type: string }
         importId: { type: string, format: uuid }
         version: { type: integer, minimum: 1 }
         closingFolderId: { type: string, format: uuid }
         importedAt: { type: string, format: date-time }
+        importedByDisplayName: { type: string, description: Nom disponible de la personne ayant effectué cette opération. }
         importedByUserId: { type: string, format: uuid }
         rowCount: { type: integer, minimum: 1 }
         totalDebit: { type: string }
@@ -170,6 +227,8 @@ components:
       type: object
       required: [version, added, removed, changed]
       properties:
+        currency: { type: string }
+        previousCurrency: { type: string }
         version: { type: integer, minimum: 1 }
         previousVersion:
           type: [integer, "null"]

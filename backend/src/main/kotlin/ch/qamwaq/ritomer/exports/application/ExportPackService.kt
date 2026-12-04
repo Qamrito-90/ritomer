@@ -50,7 +50,10 @@ data class ExportPackSummary(
   val basisImportVersion: Int,
   val basisTaxonomyVersion: Int,
   val createdAt: OffsetDateTime,
-  val createdByUserId: UUID
+  val createdByUserId: UUID,
+  @get:com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+  val basisJournalRevision: Long? = null,
+  @get:com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) val createdByDisplayName:String?=null
 )
 
 data class CreateExportPackResult(
@@ -80,8 +83,14 @@ class ExportPackService(
   objectMapper: ObjectMapper,
   private val auditTrail: AuditTrail,
   private val auditCorrelationContextProvider: AuditCorrelationContextProvider,
-  private val transactionTemplate: TransactionTemplate
+  transactionTemplate: TransactionTemplate,
+  private val postings: ch.qamwaq.ritomer.financials.access.AdjustmentPostingReadAccess? = null,
+  private val revisions:ClosingRevisionRepository? = null
 ) {
+  private val snapshotTransaction = TransactionTemplate(checkNotNull(transactionTemplate.transactionManager), transactionTemplate).apply {
+    isolationLevel = org.springframework.transaction.TransactionDefinition.ISOLATION_REPEATABLE_READ
+  }
+
   private val jsonWriter = objectMapper.copy()
     .setSerializationInclusion(JsonInclude.Include.ALWAYS)
     .configure(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS, true)
@@ -93,13 +102,40 @@ class ExportPackService(
     idempotencyKey: String
   ): CreateExportPackResult =
     synchronized(lockFor(access.tenantId, closingFolderId)) {
-      createExportPackLocked(access, closingFolderId, idempotencyKey)
+      try {
+        generateSnapshot(access,closingFolderId,idempotencyKey)
+      } catch (first:RuntimeException) {
+        if (!serializationConflict(first)) throw first
+        // A concurrent commit may be invisible to the original repeatable-read snapshot.
+        try { generateSnapshot(access,closingFolderId,idempotencyKey) }
+        catch (second:RuntimeException) {
+          if(serializationConflict(second))throw ExportPackConflictException("Concurrent pack change. Retry with the same key.")
+          throw second
+        }
+      }
     }
+
+  private fun serializationConflict(error:RuntimeException) =
+    generateSequence<Throwable>(error) { it.cause }.filterIsInstance<java.sql.SQLException>().any { it.sqlState=="40001" }
+
+  private fun generateSnapshot(access:TenantAccessContext, folder:UUID,key:String):CreateExportPackResult {
+    var stored:ExportPack?=null
+    try {
+      val result=checkNotNull(snapshotTransaction.execute {
+        createExportPackLocked(access,folder,key){stored=it}
+      })
+      if(result.outcome==CreateExportPackOutcome.REPLAYED)stored?.let(::compensateStorageFailure)
+      return result
+    } catch(failure:RuntimeException) {
+      stored?.let(::compensateStorageFailure)
+      throw failure
+    }
+  }
 
   private fun createExportPackLocked(
     access: TenantAccessContext,
     closingFolderId: UUID,
-    idempotencyKey: String
+    idempotencyKey: String, onStored: (ExportPack) -> Unit
   ): CreateExportPackResult {
     requireAnyRole(access, CREATE_ROLES, "export pack generation")
     val normalizedIdempotencyKey = normalizeIdempotencyKey(idempotencyKey)
@@ -108,7 +144,7 @@ class ExportPackService(
 
     if (existing != null) {
       val frozenSource = freezeSource(access, closingFolderId)
-      if (existing.sourceFingerprint != frozenSource.sourceFingerprint) {
+      if (!matchesFrozenSource(existing,frozenSource)) {
         throw ExportPackConflictException("Idempotency-Key is already bound to a different logical intention.")
       }
       return CreateExportPackResult(existing.toSummary(), CreateExportPackOutcome.REPLAYED)
@@ -153,6 +189,7 @@ class ExportPackService(
       closingFolderId = closingFolderId,
       idempotencyKey = normalizedIdempotencyKey,
       sourceFingerprint = frozenSource.sourceFingerprint,
+      basisJournalRevision = frozenSource.journal?.journalRevision,
       storageBackend = storedObject.storageBackend,
       storageObjectKey = storedObject.storageObjectKey,
       fileName = buildFileName(closingFolderId, exportPackId),
@@ -165,10 +202,10 @@ class ExportPackService(
       createdByUserId = access.actorUserId
     )
 
+    onStored(exportPack)
     return try {
-      transactionTemplate.execute {
-        try {
           val created = exportPackRepository.create(exportPack)
+          revisions?.linkPack(access.tenantId,closingFolderId,created.id)
           appendCreatedAudit(access, created)
           CreateExportPackResult(created.toSummary(), CreateExportPackOutcome.CREATED)
         } catch (exception: ExportPackAlreadyExistsException) {
@@ -178,11 +215,6 @@ class ExportPackService(
             throw ExportPackConflictException("Idempotency-Key is already bound to a different logical intention.")
           }
           CreateExportPackResult(persisted.toSummary(), CreateExportPackOutcome.REPLAYED)
-        }
-      } ?: error("Export pack transaction returned null.")
-    } catch (exception: RuntimeException) {
-      compensateStorageFailure(exportPack)
-      throw exception
     }
   }
 
@@ -236,7 +268,7 @@ class ExportPackService(
       basisTaxonomyVersion = basisTaxonomyVersion
     )
 
-    val sourceFingerprint = sha256(
+    val legacyFingerprint = sha256(
       jsonWriter.writeValueAsBytes(
         SourceFingerprintPayload(
           basisImportVersion = basisImportVersion,
@@ -290,7 +322,16 @@ class ExportPackService(
       )
     )
 
+    val journal = postings?.getSnapshot(access.tenantId, closingFolderId, basisImportVersion)
+    if (journal != null && (journal.tenantId != access.tenantId || journal.folderId != closingFolderId ||
+          journal.importVersion != basisImportVersion || journal.journalRevision != financialSummary.journalRevision ||
+          journal.journalRevision != structuredStatements.journalRevision)) throw ExportPackConflictException("La base du journal a changé.")
+    val sourceFingerprint = if (journal == null) legacyFingerprint else sha256(jsonWriter.writeValueAsBytes(listOf(
+      legacyFingerprint, controls, financialSummary, structuredStatements, currentWorkpapers, journal,
+      revisions?.history(access.tenantId,closingFolderId)?.lastOrNull()?.number
+    )))
     return FrozenExportSource(
+      legacyFingerprint = legacyFingerprint, journal = journal,
       controls = controls,
       financialSummary = financialSummary,
       structuredStatements = structuredStatements,
@@ -318,11 +359,45 @@ class ExportPackService(
     if (structuredStatements.latestImportVersion != basisImportVersion) {
       throw ExportPackConflictException("financial-statements-structured.latestImportVersion is not coherent with the pack basisImportVersion.")
     }
+    if (currentWorkpapers.latestImportVersion != basisImportVersion) {
+      throw ExportPackConflictException("La projection des justifications appartient à une autre version de balance.")
+    }
     currentWorkpapers.items.forEach { workpaper ->
-      if (workpaper.basisImportVersion != basisImportVersion || workpaper.basisTaxonomyVersion != basisTaxonomyVersion) {
+      val reviewCoversCurrentImport = workpaper.basisImportVersion < basisImportVersion &&
+        workpaper.status == "REVIEWED" && workpaper.decisionOnCurrentBasis == true &&
+        workpaper.reviewedImportVersion?.let { it in 1..basisImportVersion } == true
+      if ((workpaper.basisImportVersion != basisImportVersion && !reviewCoversCurrentImport) || workpaper.basisTaxonomyVersion != basisTaxonomyVersion) {
         throw ExportPackConflictException("A current workpaper is not coherent with the pack basisImportVersion / basisTaxonomyVersion pair.")
       }
     }
+  }
+
+  private fun sameHistoricalFinancials(pack: ExportPack, current: FrozenExportSource): Boolean {
+    val expected = mutableMapOf(
+      CONTROLS_PATH to jsonWriter.writeValueAsBytes(current.controls),
+      FINANCIAL_SUMMARY_PATH to jsonWriter.writeValueAsBytes(current.financialSummary.copy(journalRevision = null)),
+      STRUCTURED_FINANCIALS_PATH to jsonWriter.writeValueAsBytes(current.structuredStatements.copy(journalRevision = null, comparison=null, presentationRevisions=null))
+    )
+    java.util.zip.ZipInputStream(exportPackStorage.open(pack.storageObjectKey).inputStream).use { zip ->
+      while (true) {
+        val entry = zip.nextEntry ?: break
+        val bytes = expected.remove(entry.name) ?: continue
+        if (!zip.readNBytes(bytes.size + 1).contentEquals(bytes)) return false
+      }
+    }
+    return expected.isEmpty()
+  }
+
+  fun matchesCurrentSource(access: TenantAccessContext, pack: ExportPack): Boolean {
+    requireAnyRole(access, READ_ROLES, "export pack basis")
+    val current = freezeSource(access, pack.closingFolderId)
+    return pack.tenantId == access.tenantId && matchesFrozenSource(pack,current)
+  }
+
+  private fun matchesFrozenSource(pack:ExportPack, source:FrozenExportSource):Boolean {
+    if(pack.sourceFingerprint==source.sourceFingerprint)return true
+    return pack.basisJournalRevision==null && source.journal?.journalRevision==0L &&
+      pack.sourceFingerprint==source.legacyFingerprint && sameHistoricalFinancials(pack,source)
   }
 
   private fun buildArchive(
@@ -334,12 +409,18 @@ class ExportPackService(
     val manifest = buildManifest(exportPackId, access, createdAt, frozenSource)
     val entries = mutableListOf<ArchiveEntry>()
     entries += ArchiveEntry(MANIFEST_PATH, jsonWriter.writeValueAsBytes(manifest))
+    frozenSource.journal?.takeIf { it.movements.isNotEmpty() }?.let {
+      entries += ArchiveEntry(JOURNAL_PATH, jsonWriter.writeValueAsBytes(it))
+    }
     entries += ArchiveEntry(CONTROLS_PATH, jsonWriter.writeValueAsBytes(frozenSource.controls))
     entries += ArchiveEntry(FINANCIAL_SUMMARY_PATH, jsonWriter.writeValueAsBytes(frozenSource.financialSummary))
     entries += ArchiveEntry(STRUCTURED_FINANCIALS_PATH, jsonWriter.writeValueAsBytes(frozenSource.structuredStatements))
     entries += ArchiveEntry(WORKPAPERS_CURRENT_PATH, jsonWriter.writeValueAsBytes(frozenSource.currentWorkpapers))
+    val binaryPaths=archivePaths(frozenSource.currentWorkpapers)
+    val included=hashSetOf<String>()
     frozenSource.currentWorkpapers.items.forEach { workpaper ->
-      workpaper.documents.sortedBy { it.documentId }.forEach { document ->
+      workpaper.documents.sortedBy { it.documentId }.forEach documentLoop@{ document ->
+        if(!included.add(document.documentId))return@documentLoop
         val binary = try {
           workpapersExportAccess.openSelectedDocument(access, UUID.fromString(frozenSource.currentWorkpapers.closingFolderId), UUID.fromString(document.documentId))
         } catch (exception: RuntimeException) {
@@ -350,8 +431,10 @@ class ExportPackService(
         } catch (exception: IOException) {
           throw ExportPackStorageException("A selected document binary could not be read.", exception)
         }
+        if (bytes.size.toLong() != document.byteSize || sha256(bytes) != document.checksumSha256)
+          throw ExportPackStorageException("Le binaire diffère de la pièce sélectionnée.")
         entries += ArchiveEntry(
-          buildArchivePath(workpaper.workpaperId, document.documentId, document.fileName),
+          binaryPaths.getValue(document.documentId),
           bytes
         )
       }
@@ -373,7 +456,8 @@ class ExportPackService(
     createdAt: OffsetDateTime,
     frozenSource: FrozenExportSource
   ): ExportPackManifest {
-    val documents = frozenSource.currentWorkpapers.items.flatMap { it.documents }
+    val binaryPaths=archivePaths(frozenSource.currentWorkpapers)
+    val documents = frozenSource.currentWorkpapers.items.flatMap { it.documents }.distinctBy { it.documentId }
     return ExportPackManifest(
       exportPackId = exportPackId.toString(),
       closingFolderId = frozenSource.currentWorkpapers.closingFolderId,
@@ -384,10 +468,12 @@ class ExportPackService(
       basisTaxonomyVersion = frozenSource.basisTaxonomyVersion,
       controlsReadiness = frozenSource.controls.readiness,
       includesStaleWorkpapers = false,
+      basisJournalRevision = frozenSource.journal?.journalRevision,
       paths = ExportPackPaths(
         controls = CONTROLS_PATH,
         financialSummary = FINANCIAL_SUMMARY_PATH,
         financialStatementsStructured = STRUCTURED_FINANCIALS_PATH,
+        adjustmentJournal = frozenSource.journal?.takeIf { it.movements.isNotEmpty() }?.let { JOURNAL_PATH },
         workpapersCurrent = WORKPAPERS_CURRENT_PATH
       ),
       summary = ExportPackManifestSummary(
@@ -408,6 +494,7 @@ class ExportPackService(
             breakdownType = workpaper.breakdownType,
             workpaperId = workpaper.workpaperId,
             status = workpaper.status,
+            decisionOnCurrentBasis = workpaper.decisionOnCurrentBasis,
             noteText = workpaper.noteText,
             reviewComment = workpaper.reviewComment,
             basisImportVersion = workpaper.basisImportVersion,
@@ -437,7 +524,7 @@ class ExportPackService(
                   reviewComment = document.reviewComment,
                   reviewedAt = document.reviewedAt,
                   reviewedByUserId = document.reviewedByUserId,
-                  archivePath = buildArchivePath(workpaper.workpaperId, document.documentId, document.fileName)
+                  archivePath = binaryPaths.getValue(document.documentId)
                 )
               }
           )
@@ -498,6 +585,11 @@ class ExportPackService(
   private fun buildFileName(closingFolderId: UUID, exportPackId: UUID): String =
     "closing-folder-$closingFolderId-export-pack-$exportPackId.zip"
 
+  private fun archivePaths(model: CurrentWorkpapersReadModel):Map<String,String> = buildMap {
+    for(paper in model.items.sortedBy { it.workpaperId }) for(doc in paper.documents)
+      putIfAbsent(doc.documentId,buildArchivePath(paper.workpaperId,doc.documentId,doc.fileName))
+  }
+
   private fun buildArchivePath(workpaperId: String, documentId: String, fileName: String): String =
     "documents/$workpaperId/$documentId-${sanitizeFileName(fileName)}"
 
@@ -540,7 +632,7 @@ class ExportPackService(
 
   private fun ExportPack.toSummary(): ExportPackSummary =
     ExportPackSummary(
-      exportPackId = id,
+      exportPackId = id, basisJournalRevision = basisJournalRevision,
       closingFolderId = closingFolderId,
       fileName = fileName,
       mediaType = mediaType,
@@ -549,7 +641,7 @@ class ExportPackService(
       basisImportVersion = basisImportVersion,
       basisTaxonomyVersion = basisTaxonomyVersion,
       createdAt = createdAt,
-      createdByUserId = createdByUserId
+      createdByUserId = createdByUserId, createdByDisplayName=createdByDisplayName
     )
 
   private fun sha256(bytes: ByteArray): String =
@@ -558,6 +650,7 @@ class ExportPackService(
       .joinToString("") { "%02x".format(it) }
 
   private data class FrozenExportSource(
+    val legacyFingerprint:String, val journal:ch.qamwaq.ritomer.financials.access.AdjustmentSnapshot?,
     val controls: ControlsReadModel,
     val financialSummary: FinancialSummaryReadModel,
     val structuredStatements: StructuredFinancialStatementsReadModel,
@@ -628,6 +721,8 @@ class ExportPackService(
     val basisTaxonomyVersion: Int,
     val controlsReadiness: String,
     val includesStaleWorkpapers: Boolean,
+    @get:JsonInclude(JsonInclude.Include.NON_NULL)
+    val basisJournalRevision: Long?,
     val paths: ExportPackPaths,
     val summary: ExportPackManifestSummary,
     val workpapers: List<ExportPackManifestWorkpaper>
@@ -637,7 +732,9 @@ class ExportPackService(
     val controls: String,
     val financialSummary: String,
     val financialStatementsStructured: String,
-    val workpapersCurrent: String
+    val workpapersCurrent: String,
+    @get:JsonInclude(JsonInclude.Include.NON_NULL)
+    val adjustmentJournal: String?
   )
 
   private data class ExportPackManifestSummary(
@@ -656,6 +753,7 @@ class ExportPackService(
     val breakdownType: String,
     val workpaperId: String,
     val status: String,
+    val decisionOnCurrentBasis:Boolean?,
     val noteText: String,
     val reviewComment: String?,
     val basisImportVersion: Int,
@@ -701,6 +799,7 @@ class ExportPackService(
     private val READ_ROLES = setOf("ACCOUNTANT", "REVIEWER", "MANAGER", "ADMIN")
     private val WHITESPACE_REGEX = Regex("\\s+")
     private val URL_REGEX = Regex("https?://[^\\s]+")
+    private const val JOURNAL_PATH = "read-models/adjustment-journal.json"
     private const val MANIFEST_PATH = "manifest.json"
     private const val CONTROLS_PATH = "read-models/controls.json"
     private const val FINANCIAL_SUMMARY_PATH = "read-models/financial-summary.json"

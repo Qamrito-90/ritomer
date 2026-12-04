@@ -16,6 +16,12 @@ Il est **autoritaire** sur 4 sujets :
 3. les patterns IA evidence-first et audit-ready ;
 4. les garde-fous de delivery UI.
 
+## Espace dossier et navigation du closing
+
+La Synthèse ouvre le dossier et regroupe ses blocages et sa prochaine action. Les sept étapes suivent l’ordre Import, Mapping, Bouclement, Justifications, États, Revue et Export. La sélection reste indépendante du statut métier. Sur écran étroit, le ruban défile horizontalement et le compte choisi occupe la largeur disponible. Échap ferme le détail et remet le focus sur le compte d’origine.
+
+Dans Mapping, les affectations individuelles et collectives portent sur les comptes sélectionnés. L’aperçu collectif indique les anciennes cibles et la cible commune. L’assistance conserve les actions et preuves du service actif. Un accord dans une mission est distinct d’une affectation enregistrée. Les montants des comptes en revue proviennent de la balance importée.
+
 ## 2. North star
 
 - Premium mais sobre
@@ -408,3 +414,10 @@ Ce document :
 - **À intégrer immédiatement dans le repo comme source de vérité documentaire**
 - **À utiliser dès maintenant comme contrainte de langage produit**
 - **Le socle borne de `004` a ete implemente via `specs/done/004-frontend-foundation-design-system.md` comme tranche d'enablement frontend differee**
+
+
+## Espace de dossier 051
+
+La fiche de compte, les tableaux financiers et la bibliothèque de pièces conservent l’objet sélectionné lorsque l’utilisateur consulte une source associée. Les vues organisent les états de préparation, d’affectation, de revue humaine et de vérification des pièces dans des colonnes ou des libellés distincts. Le niveau de détail s’adapte à la largeur disponible. Une source monétaire indisponible reste explicite.
+
+Une lecture asynchrone précise son chargement, son échec ou sa confirmation. La sauvegarde automatique porte sur les préférences et les brouillons pour lesquels le serveur peut garantir la base courante. Les validations comptables et les changements collectifs ont leurs propres commandes et retours.

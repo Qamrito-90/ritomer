@@ -17,8 +17,15 @@ data class CurrentWorkpaperAnchor(
   val label: String,
   val summaryBucketCode: String,
   val statementKind: CurrentWorkpaperStatementKind,
-  val breakdownType: CurrentWorkpaperBreakdownType
-)
+  val breakdownType: CurrentWorkpaperBreakdownType,
+  val accountCodes: List<String> = emptyList(),
+  val adjustedNet: java.math.BigDecimal? = null,
+  val basisHash: String? = null, val dependencyHash: String? = null
+) {
+  fun statementAmount(debitMinusCredit: java.math.BigDecimal? = adjustedNet): String? = debitMinusCredit?.let {
+    (if (summaryBucketCode in setOf("BS.LIABILITY", "BS.EQUITY", "PL.REVENUE")) it.negate() else it).toPlainString()
+  }
+}
 
 enum class CurrentWorkpaperStatementKind {
   BALANCE_SHEET,
@@ -36,10 +43,13 @@ fun interface WorkpaperAnchorAccess {
 
 @Service
 class StructuredProjectionBackedWorkpaperAnchorAccess(
-  private val financialStatementStructureAccess: FinancialStatementStructureAccess
+  private val financialStatementStructureAccess: FinancialStatementStructureAccess,
+  private val postings: AdjustmentPostingReadAccess? = null
 ) : WorkpaperAnchorAccess {
   override fun getCurrentAnchors(tenantId: UUID, closingFolderId: UUID): CurrentWorkpaperAnchorProjection {
-    val projection = financialStatementStructureAccess.getStructuredProjection(tenantId, closingFolderId)
+    val raw = financialStatementStructureAccess.getStructuredProjection(tenantId, closingFolderId)
+    val journal = postings.snapshot(tenantId, closingFolderId, raw.latestImportVersion)
+    val projection = journal?.adjusted(raw) ?: raw
     val statementKindsBySummaryBucketCode = projection.summaryBuckets.associate { it.code to it.statement.toCurrentStatementKind() }
     val anchors = projection.mappedEntries
       .groupBy { it.summaryBucketCode }
@@ -52,13 +62,17 @@ class StructuredProjectionBackedWorkpaperAnchorAccess(
           .groupBy { it.toAnchorKey() }
           .entries
           .sortedWith(compareBy<Map.Entry<AnchorKey, List<StructuredFinancialStatementEntry>>> { it.key.order }.thenBy { it.key.code })
-          .map { (key, _) ->
+          .map { (key, entries) ->
             CurrentWorkpaperAnchor(
               code = key.code,
               label = key.label,
               summaryBucketCode = summaryBucketCode,
               statementKind = statementKind,
-              breakdownType = key.breakdownType
+              breakdownType = key.breakdownType,
+              accountCodes = entries.map { it.accountCode }.distinct().sorted(),
+              adjustedNet = entries.sumOf { it.debit - it.credit },
+              basisHash = journal?.anchorFingerprint(projection.taxonomyVersion, entries),
+              dependencyHash = journal?.dependencyFingerprint(projection.taxonomyVersion, key.code, statementKind.name, raw.monetaryUnit, entries)
             )
           }
       }

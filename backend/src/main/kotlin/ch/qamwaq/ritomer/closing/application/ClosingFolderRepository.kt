@@ -13,6 +13,8 @@ interface ClosingFolderRepository {
 
   fun findByIdAndTenantId(id: UUID, tenantId: UUID): ClosingFolder?
 
+  fun lockForUpdate(folderId: UUID, tenantId: UUID): ClosingFolder? = findByIdAndTenantId(folderId, tenantId)
+
   fun update(folder: ClosingFolder): ClosingFolder
 }
 

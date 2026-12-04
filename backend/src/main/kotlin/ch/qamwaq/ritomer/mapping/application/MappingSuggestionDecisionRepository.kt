@@ -43,6 +43,8 @@ data class MappingSuggestionDecisionRequestRecord(
 interface MappingSuggestionDecisionRequestRepository {
   fun insertPendingIfAbsent(request: NewMappingSuggestionDecisionRequest): Boolean
 
+  fun findReceipt(tenantId:UUID,closingFolderId:UUID,accountCode:String,idempotencyKey:String,actor:UUID):MappingSuggestionDecisionRequestRecord?
+
   fun lockByIdempotencyKey(
     tenantId: UUID,
     closingFolderId: UUID,

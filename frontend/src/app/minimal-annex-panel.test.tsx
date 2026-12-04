@@ -269,8 +269,8 @@ describe("MinimalAnnexPanel", () => {
     expect(screen.getByText("derniere version import : 3")).toBeInTheDocument();
     expect(screen.getByText("pack de revue : disponible")).toBeInTheDocument();
     expect(screen.getByText("Montants repris de la preview")).toBeInTheDocument();
-    expect(screen.getAllByText("CHF 100.00").length).toBeGreaterThanOrEqual(4);
-    expect(screen.getAllByText("CHF 0.00").length).toBeGreaterThanOrEqual(3);
+    expect(screen.getAllByText("100.00").length).toBeGreaterThanOrEqual(4);
+    expect(screen.getAllByText("0.00").length).toBeGreaterThanOrEqual(3);
     expect(screen.getByText("justifications courantes : 1")).toBeInTheDocument();
     expect(screen.getByText("documents verifies : 1")).toBeInTheDocument();
     expect(screen.getByText("Preuves verifiees")).toBeInTheDocument();

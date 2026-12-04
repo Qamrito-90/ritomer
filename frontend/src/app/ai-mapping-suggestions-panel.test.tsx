@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AiMappingSuggestionsPanel } from "./ai-mapping-suggestions-panel";
@@ -39,7 +39,7 @@ it("records agreement on the displayed version and rereads the mission on remoun
   });
   vi.stubGlobal("fetch", transport);
   try {
-    const card = <AiMappingSuggestionsPanel activeTenant={ACTIVE_TENANT} closingFolderId={folder} />;
+    const card = <AiMappingSuggestionsPanel activeTenant={{...ACTIVE_TENANT}} closingFolderId={folder} />;
     const first = render(card);
     await userEvent.click(await screen.findByRole("button", { name: "Enregistrer mon accord sans affecter le compte" }));
     expect(await screen.findByText("Accord enregistré sans affectation")).toBeInTheDocument();
@@ -50,6 +50,35 @@ it("records agreement on the displayed version and rereads the mission on remoun
     expect(screen.getByText(new RegExp(proposalId))).toBeVisible();
     expect(screen.getByText(new RegExp(author))).toBeVisible();
     expect(transport.mock.calls.filter(([, options]) => options?.method !== "GET")).toHaveLength(1);
+  } finally { vi.unstubAllEnvs(); vi.unstubAllGlobals(); }
+});
+
+it("reuses the original mission id after an unconfirmed start and a dossier remount", async () => {
+  vi.stubEnv("VITE_RITOMER_AGENT_MISSIONS", "true");
+  const tenant = { ...ACTIVE_TENANT };
+  const folder = "00480000-0000-4000-8000-000000000004";
+  const ids: string[] = [];
+  const transport = vi.fn<typeof fetch>(async (_url, options) => {
+    if (options?.method === "GET") return Response.json([]);
+    ids.push(JSON.parse(String(options?.body)).missionId);
+    throw new Error("response interrupted");
+  });
+  vi.stubGlobal("fetch", transport);
+  try {
+    const card = <AiMappingSuggestionsPanel activeTenant={tenant} closingFolderId={folder} />;
+    const first = render(card);
+    const start = await screen.findByRole("button", { name: "Lancer la mission" });
+    await waitFor(() => expect(start).toBeEnabled());
+    await userEvent.click(start);
+    await waitFor(() => expect(start).toBeEnabled());
+    first.unmount();
+    render(card);
+    const retry = await screen.findByRole("button", { name: "Lancer la mission" });
+    await waitFor(() => expect(retry).toBeEnabled());
+    expect(ids).toHaveLength(1);
+    await userEvent.click(retry);
+    await waitFor(() => expect(ids).toEqual([ids[0], ids[0]]));
+    expect(ids[0]).toMatch(/^[a-f0-9-]{36}$/);
   } finally { vi.unstubAllEnvs(); vi.unstubAllGlobals(); }
 });
 
@@ -206,7 +235,7 @@ function renderPanel({
 } = {}) {
   return render(
     <AiMappingSuggestionsPanel
-      activeTenant={ACTIVE_TENANT}
+      activeTenant={{...ACTIVE_TENANT}}
       closingFolderId={CLOSING_FOLDER_ID}
       selectableTargets={SELECTABLE_TARGETS}
       onManualMappingMutationConfirmed={onManualMappingMutationConfirmed}
@@ -254,17 +283,17 @@ function getSuggestionCard() {
 }
 
 function getAcceptButton() {
-  return within(getSuggestionCard()).getByRole("button", { name: "Accepter" });
+  return within(getSuggestionCard()).getByRole("button", { name: "Appliquer la proposition" });
 }
 
 function getCorrectButton() {
   return within(getSuggestionCard()).getByRole("button", {
-    name: "Corriger"
+    name: "Appliquer la cible corrigée"
   });
 }
 
 function getRejectButton() {
-  return within(getSuggestionCard()).getByRole("button", { name: "Rejeter" });
+  return within(getSuggestionCard()).getByRole("button", { name: "Rejeter la proposition" });
 }
 
 function getCorrectionSelect() {
@@ -461,9 +490,9 @@ describe("AiMappingSuggestionsPanel", () => {
     expectOutcomeSummaryCount("Affectations manuelles", 0);
     expectOutcomeSummaryCount("Hors périmètre", 0);
     expectOutcomeSummaryCount("Indisponibles", 0);
-    expect(screen.queryByRole("button", { name: "Accepter" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Corriger" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Rejeter" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Appliquer la proposition" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Appliquer la cible corrigée" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Rejeter la proposition" })).not.toBeInTheDocument();
     expect(container).not.toHaveTextContent(/confidence/i);
     expect(container).not.toHaveTextContent("82 %");
     expectNoRawV2OutcomeLabels(container);
@@ -515,9 +544,9 @@ describe("AiMappingSuggestionsPanel", () => {
       expect(link).toHaveAttribute("href", "#manual-mapping-table-title");
     }
 
-    expect(screen.queryByRole("button", { name: "Accepter" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Corriger" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Rejeter" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Appliquer la proposition" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Appliquer la cible corrigée" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Rejeter la proposition" })).not.toBeInTheDocument();
     expect(container).not.toHaveTextContent("INSUFFICIENT_EVIDENCE");
     expect(container).not.toHaveTextContent("TIMEOUT");
     expect(container).not.toHaveTextContent("UNAVAILABLE");
@@ -578,7 +607,7 @@ describe("AiMappingSuggestionsPanel", () => {
     );
     expect(container).not.toHaveTextContent("BS.ASSET.UNKNOWN_TARGET");
     expect(container).not.toHaveTextContent("Unknown");
-    expect(screen.queryByRole("button", { name: "Accepter" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Appliquer la proposition" })).not.toBeInTheDocument();
   });
 
   it("renders the v2 fail-closed message for unavailable and invalid payload states without raw backend details", async () => {
@@ -784,12 +813,12 @@ describe("AiMappingSuggestionsPanel", () => {
     expect(within(card).getAllByText("Bank CHF")).toHaveLength(2);
     expect(within(card).getByText("cible suggeree")).toBeInTheDocument();
     expect(within(card).getByText("BS.ASSET.CASH_AND_EQUIVALENTS")).toBeInTheDocument();
-    expect(within(card).getByText("82 %")).toBeInTheDocument();
+    expect(within(card).getByText("82 % · valeur du simulateur")).toBeInTheDocument();
     expect(within(card).getAllByText("obligatoire").length).toBeGreaterThan(0);
     expect(within(card).getByText("Raison de suggestion")).toBeInTheDocument();
     expect(
       within(card).getByText(
-        "Proposition a verifier avec les preuves ci-dessous avant toute decision humaine."
+        "Account label and target taxonomy are consistent with cash."
       )
     ).toBeInTheDocument();
     expect(within(card).getByText("Preuves")).toBeInTheDocument();
@@ -802,14 +831,14 @@ describe("AiMappingSuggestionsPanel", () => {
     expect(container).not.toHaveTextContent("MEDIUM");
     expect(container).not.toHaveTextContent("ACCOUNT_LABEL");
     expect(container).not.toHaveTextContent("TARGET_TAXONOMY");
-    expect(container).not.toHaveTextContent("Account label and target taxonomy are consistent with cash.");
+    expect(container).toHaveTextContent("Account label and target taxonomy are consistent with cash.");
     expect(container).not.toHaveTextContent("schemaVersion");
     expect(container).not.toHaveTextContent("promptVersion");
     expect(container).not.toHaveTextContent("modelVersion");
     expectNoProviderJargon(container);
 
     const evidenceHeading = within(card).getByText("Preuves");
-    const acceptButton = within(card).getByRole("button", { name: "Accepter" });
+    const acceptButton = within(card).getByRole("button", { name: "Appliquer la proposition" });
     expect(Boolean(evidenceHeading.compareDocumentPosition(acceptButton) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
   });
 
@@ -867,9 +896,9 @@ describe("AiMappingSuggestionsPanel", () => {
     const { container } = renderPanel();
     await screen.findByLabelText("suggestion mapping 1000 a revoir");
 
-    expect(screen.getByRole("button", { name: "Accepter" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Corriger" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Rejeter" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Appliquer la proposition" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Appliquer la cible corrigée" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Rejeter la proposition" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /bulk/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("link")).not.toBeInTheDocument();
     expect(container).not.toHaveTextContent("/mappings/suggestions/");
@@ -1109,88 +1138,50 @@ describe("AiMappingSuggestionsPanel", () => {
     expect(getRejectButton()).toBeDisabled();
   });
 
-  it("retries the same canonical decision with the same Idempotency-Key after a network error", async () => {
-    const fetchMock = vi.mocked(global.fetch);
-    const user = userEvent.setup();
-    const randomUUID = stubRandomUUID("retry-key-1", "retry-key-2");
-    fetchMock
-      .mockResolvedValueOnce(jsonResponse(200, READY_MAPPING_SUGGESTIONS))
-      .mockRejectedValueOnce(new Error("network"))
-      .mockResolvedValueOnce(
-        jsonResponse(200, {
-          decision: "ACCEPT",
-          accountCode: "1000",
-          resultKind: "MANUAL_MAPPING_CREATED",
-          appliedMapping: {
-            accountCode: "1000",
-            targetCode: "BS.ASSET.CASH_AND_EQUIVALENTS"
-          }
-        })
-      )
-      .mockResolvedValueOnce(jsonResponse(200, REFRESHED_MAPPING_SUGGESTIONS));
-
-    renderPanel();
-    await screen.findByLabelText("suggestion mapping 1000 a revoir");
-
-    await user.click(getAcceptButton());
-    expect(
-      await screen.findByText(
-        "Decision humaine indisponible pour le moment. Reessayez ou continuez avec le mapping manuel."
-      )
-    ).toBeInTheDocument();
-
-    await user.click(getAcceptButton());
-    expect(
-      await screen.findByText(/Decision humaine enregistree : accepter/)
-    ).toBeInTheDocument();
-
-    expect(randomUUID).toHaveBeenCalledTimes(1);
-    expect(getRequestHeaders(fetchMock, 1)["Idempotency-Key"]).toBe("retry-key-1");
-    expect(getRequestHeaders(fetchMock, 2)["Idempotency-Key"]).toBe("retry-key-1");
+  it("restores a pending decision for the same session after the dossier is reopened during the POST",async()=>{
+    const network=vi.mocked(global.fetch), user=userEvent.setup(), tenant={...ACTIVE_TENANT};
+    let release!:(response:Response)=>void;
+    const pending=new Promise<Response>(resolve=>{release=resolve;});
+    const receipt={decision:"REJECT",accountCode:"1000",resultKind:"REJECT_RECORDED",appliedMapping:null};
+    network.mockResolvedValueOnce(jsonResponse(200,READY_MAPPING_SUGGESTIONS)).mockReturnValueOnce(pending)
+      .mockResolvedValueOnce(jsonResponse(200,READY_MAPPING_SUGGESTIONS)).mockResolvedValueOnce(jsonResponse(200,receipt))
+      .mockResolvedValueOnce(jsonResponse(200,READY_MAPPING_SUGGESTIONS));
+    const panel=<AiMappingSuggestionsPanel activeTenant={tenant} closingFolderId={CLOSING_FOLDER_ID} selectableTargets={SELECTABLE_TARGETS}/>;
+    const first=render(panel);await screen.findByLabelText("suggestion mapping 1000 a revoir");
+    await user.click(getRejectButton());first.unmount();
+    render(panel);await screen.findByLabelText("suggestion mapping 1000 a revoir");
+    expect(getRejectButton()).toBeDisabled();
+    await user.click(screen.getByRole("button",{name:"Relire le résultat de la décision"}));
+    await screen.findByText(/Reçu relu/);
+    expect(getRequestHeaders(network,1)["Idempotency-Key"]).toBe(getRequestHeaders(network,3)["Idempotency-Key"]);
+    expect(network.mock.calls.filter(c=>c[1]?.method==="POST")).toHaveLength(1);
+    release(jsonResponse(200,receipt));
   });
 
-  it("starts a new decision attempt when reviewComment changes after a retryable failure", async () => {
-    const fetchMock = vi.mocked(global.fetch);
-    const user = userEvent.setup();
-    const randomUUID = stubRandomUUID("comment-key-1", "comment-key-2");
-    fetchMock
-      .mockResolvedValueOnce(jsonResponse(200, READY_MAPPING_SUGGESTIONS))
-      .mockRejectedValueOnce(new Error("network"))
-      .mockResolvedValueOnce(
-        jsonResponse(200, {
-          decision: "ACCEPT",
-          accountCode: "1000",
-          resultKind: "MANUAL_MAPPING_CREATED",
-          appliedMapping: {
-            accountCode: "1000",
-            targetCode: "BS.ASSET.CASH_AND_EQUIVALENTS"
-          }
-        })
-      )
-      .mockResolvedValueOnce(jsonResponse(200, REFRESHED_MAPPING_SUGGESTIONS));
+  it("reads the actor's durable receipt before retrying an absent decision with its original intent",async()=>{
+    const network=vi.mocked(global.fetch),user=userEvent.setup();
+    stubRandomUUID("retry-key-1","retry-key-2");
+    network.mockResolvedValueOnce(jsonResponse(200,READY_MAPPING_SUGGESTIONS)).mockRejectedValueOnce(new Error("network"))
+      .mockResolvedValueOnce(jsonResponse(404,{})).mockResolvedValueOnce(jsonResponse(200,{decision:"ACCEPT",accountCode:"1000",resultKind:"MANUAL_MAPPING_CREATED",appliedMapping:{accountCode:"1000",targetCode:"BS.ASSET.CASH_AND_EQUIVALENTS"}}))
+      .mockResolvedValueOnce(jsonResponse(200,REFRESHED_MAPPING_SUGGESTIONS));
+    renderPanel();await screen.findByLabelText("suggestion mapping 1000 a revoir");await user.type(getReviewComment(),"initial");await user.click(getAcceptButton());
+    expect(getAcceptButton()).toBeDisabled();await user.click(await screen.findByRole("button",{name:"Relire le résultat de la décision"}));
+    expect(getAcceptButton()).toBeDisabled();await user.click(await screen.findByRole("button",{name:"Reprendre la même demande"}));
+    await screen.findByText(/Reçu relu/);
+    expect(network.mock.calls[2]?.[1]?.method??"GET").toBe("GET");
+    expect(getRequestHeaders(network,1)["Idempotency-Key"]).toBe(getRequestHeaders(network,3)["Idempotency-Key"]);
+    expect(getRequestBody(network,3)).toEqual(getRequestBody(network,1));
+  });
 
-    renderPanel();
-    await screen.findByLabelText("suggestion mapping 1000 a revoir");
-
-    await user.type(getReviewComment(), "first");
-    await user.click(getAcceptButton());
-    expect(
-      await screen.findByText(
-        "Decision humaine indisponible pour le moment. Reessayez ou continuez avec le mapping manuel."
-      )
-    ).toBeInTheDocument();
-
-    await user.clear(getReviewComment());
-    await user.type(getReviewComment(), "second");
-    await user.click(getAcceptButton());
-
-    expect(
-      await screen.findByText(/Decision humaine enregistree : accepter/)
-    ).toBeInTheDocument();
-    expect(randomUUID).toHaveBeenCalledTimes(2);
-    expect(getRequestHeaders(fetchMock, 1)["Idempotency-Key"]).toBe("comment-key-1");
-    expect(getRequestHeaders(fetchMock, 2)["Idempotency-Key"]).toBe("comment-key-2");
-    expect(getRequestBody(fetchMock, 2).reviewComment).toBe("second");
+  it("shows the recorded rejection after a lost response without writing twice",async()=>{
+    const network=vi.mocked(global.fetch),user=userEvent.setup();
+    stubRandomUUID("reject-key-1");
+    network.mockResolvedValueOnce(jsonResponse(200,READY_MAPPING_SUGGESTIONS)).mockRejectedValueOnce(new Error("network"))
+      .mockResolvedValueOnce(jsonResponse(200,{decision:"REJECT",accountCode:"1000",resultKind:"REJECT_RECORDED",appliedMapping:null}))
+      .mockResolvedValueOnce(jsonResponse(200,READY_MAPPING_SUGGESTIONS));
+    renderPanel();await screen.findByLabelText("suggestion mapping 1000 a revoir");await user.click(getRejectButton());
+    await user.click(await screen.findByRole("button",{name:"Relire le résultat de la décision"}));
+    await screen.findByText(/Reçu relu/);expect(network.mock.calls.filter(c=>c[1]?.method==="POST")).toHaveLength(1);
   });
 
   it("shows 409 conflicts clearly", async () => {

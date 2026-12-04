@@ -18,5 +18,8 @@ data class ExportPack(
   val basisImportVersion: Int,
   val basisTaxonomyVersion: Int,
   val createdAt: OffsetDateTime,
-  val createdByUserId: UUID
+  val createdByUserId: UUID,
+  @get:com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+  val basisJournalRevision: Long? = null,
+  @get:com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) val createdByDisplayName:String?=null
 )

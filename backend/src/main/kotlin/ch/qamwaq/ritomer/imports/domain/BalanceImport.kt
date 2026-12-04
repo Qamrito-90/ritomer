@@ -14,7 +14,7 @@ data class BalanceImport(
   val importedByUserId: UUID,
   val rowCount: Int,
   val totalDebit: BigDecimal,
-  val totalCredit: BigDecimal
+  val totalCredit: BigDecimal, val currency:String?=null, val importedByDisplayName:String?=null
 )
 
 data class BalanceImportLine(
@@ -35,7 +35,7 @@ data class BalanceImportDiff(
   val previousVersion: Int?,
   val added: List<BalanceImportLine>,
   val removed: List<BalanceImportLine>,
-  val changed: List<BalanceImportLineChange>
+  val changed: List<BalanceImportLineChange>, val currency:String?=null, val previousCurrency:String?=null
 )
 
 data class BalanceImportLineChange(

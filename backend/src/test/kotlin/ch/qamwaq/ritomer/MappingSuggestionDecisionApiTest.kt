@@ -320,6 +320,20 @@ class MappingSuggestionDecisionApiTest {
         jsonPath("$.appliedMapping") { value(nullValue()) }
       }
 
+    val path="/api/closing-folders/"+closingFolder.id+"/mappings/suggestions/1000/decision"
+    fun receipt(actor:String)=mockMvc.get(path) {
+      header(ACTIVE_TENANT_HEADER,TENANT_ID.toString())
+      header("Idempotency-Key","reject-replay")
+      with(actorJwt(actor))
+    }
+    receipt("user-123").andExpect { status { isOk() }; jsonPath("$.resultKind") { value("REJECT_RECORDED") } }
+    seedMembership("other-maker",TENANT_ID,TenantRole.ACCOUNTANT)
+    receipt("other-maker").andExpect { status { isNotFound() } }
+    mockMvc.post(path) {
+      header(ACTIVE_TENANT_HEADER,TENANT_ID.toString()); header("Idempotency-Key","reject-replay")
+      contentType=MediaType.APPLICATION_JSON;content=payload;with(actorJwt("other-maker"))
+    }.andExpect { status { isConflict() } }
+
     assertThat(auditTestStore.auditEvents()).isEmpty()
     assertThat(manualMappingTestStore.mappings(TENANT_ID, closingFolder.id)).isEmpty()
     assertThat(decisionRequestTestStore.records()).hasSize(1)

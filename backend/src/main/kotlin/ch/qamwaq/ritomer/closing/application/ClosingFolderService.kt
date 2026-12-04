@@ -77,6 +77,7 @@ class ClosingFolderService(
     return findRequiredFolder(access.tenantId, folderId)
   }
 
+  @org.springframework.transaction.annotation.Transactional
   fun patch(
     access: TenantAccessContext,
     folderId: UUID,
@@ -87,7 +88,12 @@ class ClosingFolderService(
       throw ClosingFolderBadRequestException("At least one patchable field is required.")
     }
 
-    val existing = findRequiredFolder(access.tenantId, folderId)
+    val existing = closingFolderRepository.lockForUpdate(folderId,access.tenantId) ?: throw ClosingFolderNotFoundException(folderId)
+    if (existing.status == ClosingFolderStatus.ARCHIVED) {
+      throw org.springframework.web.server.ResponseStatusException(
+        org.springframework.http.HttpStatus.CONFLICT, "An archived folder requires a reasoned revision before editing."
+      )
+    }
     val patched = existing.copy(
       name = if (command.name.present) normalizeRequiredText(command.name.value, "name") else existing.name,
       periodStartOn = if (command.periodStartOn.present) command.periodStartOn.value ?: invalidField("periodStartOn") else existing.periodStartOn,
@@ -120,10 +126,11 @@ class ClosingFolderService(
     return updated
   }
 
+  @org.springframework.transaction.annotation.Transactional
   fun archive(access: TenantAccessContext, folderId: UUID): ClosingFolder {
     requireAnyRole(access, ARCHIVE_ROLES)
 
-    val existing = findRequiredFolder(access.tenantId, folderId)
+    val existing = closingFolderRepository.lockForUpdate(folderId,access.tenantId) ?: throw ClosingFolderNotFoundException(folderId)
     if (existing.status == ClosingFolderStatus.ARCHIVED) {
       return existing
     }

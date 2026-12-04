@@ -27,3 +27,6 @@ Convention de persistance introduite par la spec 005 pour le mapping manuel V1 �
 - Aucune colonne `taxonomy_version` n'est ajoutée : la version vit dans le référentiel, pas dans la table.
 - Un mapping dont `account_code` n'existe plus dans le dernier import peut rester en base.
 - La projection GET ne montre que les mappings dont `account_code` existe encore dans le dernier import.
+
+
+V22 conserve les signalements humains de comptes, leurs motifs et leur statut dans un dossier et une version d’import. La résolution d’un signalement est une action distincte de l’affectation du compte et de la décision sur une justification.

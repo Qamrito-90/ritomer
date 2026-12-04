@@ -189,6 +189,11 @@ components:
         statementState:
           type: string
           enum: [NO_DATA, PREVIEW_PARTIAL, PREVIEW_READY]
+        journalRevision:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Révision des mouvements appliqués sur cet import lorsque le journal est actif.
         latestImportVersion:
           type: [integer, "null"]
           minimum: 1

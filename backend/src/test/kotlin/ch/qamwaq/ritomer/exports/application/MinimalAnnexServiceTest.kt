@@ -65,9 +65,28 @@ class MinimalAnnexServiceTest {
     }
   }
 
+  @Test fun oldPackCannotBackAnAnnexWithNewPostedAmounts() {
+    val updated=readyStructuredStatements(false).copy(journalRevision=1)
+    val result=service(structuredAccess=StructuredFinancialStatementsReadModelAccess { _,_->updated }).getMinimalAnnex(readAccess(),closingFolderId)
+    org.junit.jupiter.api.Assertions.assertTrue(result.blockers.any { it.code=="EXPORT_PACK_BASIS_MISMATCH" })
+    org.junit.jupiter.api.Assertions.assertNull(result.annex)
+  }
+
+  @Test fun sharedVersionCountsOnceAndIsPresentWithinBothNotes() {
+    val base=readyWorkpapers()
+    val note=base.items.single()
+    val second=note.copy(anchorCode="BS.OTHER",workpaper=note.workpaper!!.copy(id=UUID.randomUUID().toString()))
+    val sources=base.copy(items=listOf(note,second))
+    val result=service(papers=sources).getMinimalAnnex(readAccess(),closingFolderId)
+    val annex=requireNotNull(result.annex)
+    org.junit.jupiter.api.Assertions.assertEquals(1,annex.evidenceSummary.attachedDocumentCount)
+    org.junit.jupiter.api.Assertions.assertEquals(2,annex.workpapers.size)
+  }
+
   private fun service(
     structuredAccess: StructuredFinancialStatementsReadModelAccess =
       StructuredFinancialStatementsReadModelAccess { _, _ -> readyStructuredStatements(isStatutory = false) },
+    papers:WorkpapersReadModel=readyWorkpapers(),
     exportPackRepository: ExportPackRepository = FakeExportPackRepository(listOf(readyExportPack()))
   ): MinimalAnnexService =
     MinimalAnnexService(
@@ -80,7 +99,7 @@ class MinimalAnnexServiceTest {
       },
       controlsReadModelAccess = ControlsReadModelAccess { _, _ -> readyControls() },
       structuredFinancialStatementsReadModelAccess = structuredAccess,
-      workpapersReadModelAccess = WorkpapersReadModelAccess { _, _ -> readyWorkpapers() },
+      workpapersReadModelAccess = WorkpapersReadModelAccess { _, _ -> papers },
       exportPackRepository = exportPackRepository
     )
 

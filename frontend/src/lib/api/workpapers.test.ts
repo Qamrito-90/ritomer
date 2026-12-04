@@ -145,6 +145,21 @@ function cloneValue<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
+it("accepts a reviewed workpaper requiring a new review and excludes it from the current reviewed count", async () => {
+  const payload = cloneValue(VALID_WORKPAPERS);
+  payload.items[0].workpaper!.status = "REVIEWED";
+  payload.items[0].decisionOnCurrentBasis = false;
+  payload.summaryCounts.readyForReviewCount = 0;
+  payload.summaryCounts.reviewedCount = 0;
+  const read = () => loadWorkpapersShellState(CLOSING_FOLDER.id, CLOSING_FOLDER, ACTIVE_TENANT,
+    vi.fn().mockResolvedValue(jsonResponse(200,payload)));
+  expect((await read()).kind).toBe("ready");
+  payload.summaryCounts.reviewedCount = 1;
+  expect((await read()).kind).toBe("invalid_payload");
+  delete payload.items[0].decisionOnCurrentBasis;
+  expect((await read()).kind).toBe("ready");
+});
+
 async function expectInvalidWorkpapersPayload(payload: unknown) {
   const fetcher = vi.fn().mockResolvedValue(jsonResponse(200, payload));
 

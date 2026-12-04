@@ -90,6 +90,25 @@ paths:
         "404":
           description: Closing folder absent or outside tenant
   /api/closing-folders/{closingFolderId}/mappings/suggestions/{accountCode}/decision:
+    get:
+      operationId: getHumanMappingDecisionReceipt
+      security:
+        - cookieSession: []
+        - bearerAuth: []
+      summary: Relire le résultat terminal de la commande de l’acteur courant
+      parameters:
+        - {in: path, name: closingFolderId, required: true, schema: {type: string, format: uuid}}
+        - {in: path, name: accountCode, required: true, schema: {type: string, maxLength: 64}}
+        - {in: header, name: Idempotency-Key, required: true, schema: {type: string, minLength: 8, maxLength: 200}}
+        - {in: header, name: X-Tenant-Id, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Résultat terminal enregistré pour cette demande.
+          content: {application/json: {schema: {$ref: '#/components/schemas/MappingSuggestionDecisionResult'}}}
+        '400': {description: 'Clé ou paramètre invalide. INVALID_TENANT_HEADER, AMBIGUOUS_CREDENTIALS ou REQUEST_REJECTED.'}
+        '401': {description: 'Authentification requise ou SESSION_EXPIRED.'}
+        '403': {description: 'Droit insuffisant. ACCESS_DENIED ou ACCESS_REVOKED.'}
+        '404': {description: Aucun résultat terminal accessible à cet instant.}
     post:
       operationId: recordMappingSuggestionDecision
       security:

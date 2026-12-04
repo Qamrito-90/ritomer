@@ -37,7 +37,7 @@ data class ManualMappingLineProjection(
 
 data class ManualMappingEntry(
   val accountCode: String,
-  val targetCode: String
+  val targetCode: String, val id: UUID? = null
 )
 
 data class ManualMappingSummary(
@@ -54,6 +54,14 @@ data class ManualMappingUpsertCommand(
 data class ManualMappingUpsertResult(
   val mapping: ManualMappingEntry,
   val outcome: ManualMappingUpsertOutcome
+)
+
+data class BatchMappingAccount(val accountCode: String, val expectedTarget: String?)
+data class BatchMappingCommand(
+  val importVersion: Int, val taxonomyVersion: Int, val targetCode: String, val accounts: List<BatchMappingAccount>
+)
+data class BatchMappingResult(
+  val applied: Boolean, val conflicts: List<String>, val results: List<ManualMappingUpsertResult>
 )
 
 enum class ManualMappingUpsertOutcome {
@@ -93,7 +101,7 @@ class ManualMappingService(
       mappings = projection.mappings.map {
         ManualMappingEntry(
           accountCode = it.accountCode,
-          targetCode = it.targetCode
+          targetCode = it.targetCode, id = it.id
         )
       },
       summary = ManualMappingSummary(
@@ -133,6 +141,36 @@ class ManualMappingService(
       throw ManualMappingBadRequestException("targetCode is not selectable.")
     }
 
+    return writeAccount(access, closingFolderId, latestImportVersion, accountCode, targetCode)
+  }
+
+  @Transactional
+  fun applyBatch(access: TenantAccessContext, closingFolderId: UUID, command: BatchMappingCommand): BatchMappingResult {
+    requireAnyRole(access, WRITE_ROLES)
+    if (command.accounts.size !in 1..500) throw ManualMappingBadRequestException("Select between 1 and 500 accounts.")
+    val requested = command.accounts.associate { normalizeRequired(it.accountCode, "accountCode") to it.expectedTarget }
+    if (requested.size != command.accounts.size) throw ManualMappingBadRequestException("Duplicate selection.")
+    val target = manualMappingTargetCatalog.findByCode(command.targetCode)
+    if (target?.selectable != true) throw ManualMappingBadRequestException("targetCode is not selectable.")
+    val folder = closingFolderAccess.lockRequired(access.tenantId, closingFolderId)
+    if (folder.status == ClosingFolderAccessStatus.ARCHIVED) {
+      throw ManualMappingConflictException("Closing folder is archived and manual mappings cannot be modified.")
+    }
+    val base = manualMappingAccess.getCurrentProjection(access.tenantId, closingFolderId)
+    if (base.latestImportVersion != command.importVersion || manualMappingTargetCatalog.taxonomyVersion() != command.taxonomyVersion) {
+      return BatchMappingResult(false, requested.keys.toList(), emptyList())
+    }
+    val accounts = base.lines.mapTo(hashSetOf()) { it.accountCode }
+    val mappings = base.mappings.associate { it.accountCode to it.targetCode }
+    val conflicts = requested.filter { (code, before) -> code !in accounts || mappings[code] != before }.keys
+    if (conflicts.isNotEmpty()) return BatchMappingResult(false, conflicts.toList(), emptyList())
+    val results = requested.keys.map { code -> writeAccount(access, closingFolderId, command.importVersion, code, target.code) }
+    return BatchMappingResult(true, emptyList(), results)
+  }
+
+  private fun writeAccount(
+    access: TenantAccessContext, closingFolderId: UUID, latestImportVersion: Int, accountCode: String, targetCode: String
+  ): ManualMappingUpsertResult {
     val existing = manualMappingRepository.findByAccountCode(access.tenantId, closingFolderId, accountCode)
     if (existing == null) {
       val now = OffsetDateTime.now(ZoneOffset.UTC)

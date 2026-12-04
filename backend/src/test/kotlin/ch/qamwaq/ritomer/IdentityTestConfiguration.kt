@@ -716,7 +716,8 @@ private class InMemoryClosingFolderAccess(
     return ClosingFolderAccessView(
       id = folder.id,
       tenantId = folder.tenantId,
-      status = ClosingFolderAccessStatus.fromDomain(folder.status)
+      status = ClosingFolderAccessStatus.fromDomain(folder.status),
+      periodStartOn = folder.periodStartOn, periodEndOn = folder.periodEndOn
     )
   }
 }
@@ -772,6 +773,9 @@ private class InMemoryMappingSuggestionDecisionRequestRepository(
 ) : MappingSuggestionDecisionRequestRepository {
   override fun insertPendingIfAbsent(request: NewMappingSuggestionDecisionRequest): Boolean =
     mappingSuggestionDecisionRequestTestStore.insertPendingIfAbsent(request)
+
+  override fun findReceipt(tenantId:UUID,closingFolderId:UUID,accountCode:String,idempotencyKey:String,actor:UUID)=
+    mappingSuggestionDecisionRequestTestStore.findByIdempotencyKey(tenantId,closingFolderId,accountCode,idempotencyKey)?.takeIf { it.actorUserId==actor }
 
   override fun lockByIdempotencyKey(
     tenantId: UUID,

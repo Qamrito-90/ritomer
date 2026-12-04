@@ -237,6 +237,37 @@ class AgentMissionServiceTest {
     assertThat(sends).isZero()
   }
 
+  @Test fun `combined activation requires its own target all closing capabilities and the local simulator`() {
+    val target = ch.qamwaq.ritomer.shared.application.LocalClosingMigrations
+    fun environment() = MockEnvironment().apply {
+      setActiveProfiles("local")
+      setProperty(target.COMBINED,"true")
+      setProperty("ritomer.journal.enabled","true")
+      setProperty("ritomer.missions.enabled","true")
+      setProperty("ritomer.journal.disposable-jdbc-url",target.URL)
+      setProperty("spring.datasource.url",target.URL)
+      setProperty("spring.datasource.username",target.ROLE)
+      setProperty("ritomer.security.session.enabled","true")
+      setProperty("ritomer.ai.mapping-local-inference.enabled","true")
+      setProperty("ritomer.ai.mapping-local-inference.port",target.SIMULATOR_PORT.toString())
+      (target.capabilities.keys + listOf("journal.posting-commands", "portfolio", "activity")).forEach { setProperty("ritomer.$it.enabled","true") }
+    }
+    val plan = org.flywaydb.core.Flyway.configure()
+    AgentMissionLocalConfiguration(environment()).missionMigrationLocations().customize(plan)
+    assertThat(plan.locations.map { it.descriptor }).containsExactlyInAnyOrderElementsOf(target.combinedLocations.keys)
+    assertThat(target.combinedLocations.values.flatten().sorted()).containsExactlyElementsOf((1..27).toList())
+    for ((property, invalid) in mapOf(
+      target.COMBINED to "false", "ritomer.journal.enabled" to "false", "spring.datasource.url" to CAMPAIGN_URL,
+      "ritomer.journal.disposable-jdbc-url" to CAMPAIGN_URL, "spring.datasource.username" to CAMPAIGN_ROLE,
+      "ritomer.closing-review.enabled" to "false", "ritomer.security.session.enabled" to "false",
+      "ritomer.ai.mapping-local-inference.real-enabled" to "true", "ritomer.ai.mapping-local-inference.port" to "18048",
+      "spring.flyway.url" to target.URL, "K_SERVICE" to "wrong-environment"
+    )) {
+      assertThatThrownBy { AgentMissionLocalConfiguration(environment().withProperty(property,invalid)) }
+        .describedAs(property).isInstanceOf(IllegalArgumentException::class.java)
+    }
+  }
+
   @Test fun `local activation rejects other targets secondary credentials and real mode before migration`() {
     fun environment() = MockEnvironment().withProperty("spring.datasource.url", CAMPAIGN_URL)
       .withProperty("spring.datasource.username", CAMPAIGN_ROLE).withProperty("ritomer.security.session.enabled","true")

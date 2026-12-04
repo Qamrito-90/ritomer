@@ -1,0 +1,49 @@
+openapi: 3.1.1
+info:
+  title: Activité du dossier
+  version: 0.1.0-candidate
+paths:
+  /api/closing-folders/{folder}/activity:
+    get:
+      operationId: getClosingActivity
+      parameters:
+        - {in: header, name: X-Tenant-Id, required: true, schema: {type: string, format: uuid}}
+        - {in: path, name: folder, required: true, schema: {type: string, format: uuid}}
+        - {in: query, name: limit, required: false, schema: {type: integer}}
+        - {in: query, name: before, required: false, schema: {type: string, format: date-time}}
+        - {in: query, name: beforeId, required: false, schema: {type: string, format: uuid}}
+        - {in: query, name: kind, required: false, schema: {type: string}}
+        - {in: query, name: family, required: false, schema: {type: string, enum: [FOLDER, IMPORT, MAPPING, JOURNAL, WORKPAPER, DOCUMENT, REVIEW, EXPORT]}}
+        - {in: query, name: objectId, required: false, schema: {type: string, format: uuid}}
+      security:
+        - cookieSession: []
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Résultat pour le contexte authentifié.
+          content: {application/json: {schema: {type: array, items: { $ref: "#/components/schemas/Event" }}}}
+        '400': {description: 'INVALID_TENANT_HEADER, AMBIGUOUS_CREDENTIALS or REQUEST_REJECTED.'}
+        '401': {description: 'Authentication required or SESSION_EXPIRED.'}
+        '403': {description: 'ACCESS_DENIED, ACCESS_REVOKED or CSRF_REJECTED.'}
+        '404': {description: 'Objet inconnu dans le périmètre autorisé.'}
+        '409': {description: 'Conflit de version, droits métier ou intention.'}
+components:
+  securitySchemes:
+    cookieSession: { type: apiKey, in: cookie, name: __Host-ritomer-session }
+    csrfToken: { type: apiKey, in: header, name: X-CSRF-TOKEN }
+    bearerAuth: { type: http, scheme: bearer }
+  schemas:
+    Event:
+      type: object
+      required: [id, at, action, objectType, objectId]
+      properties:
+        id: {type: string, format: uuid}
+        at: {type: string, format: date-time}
+        actor: {type: string}
+        action: {type: string}
+        objectType: {type: string}
+        objectId: {type: string}
+        accountCode: {type: string}
+        anchorCode: {type: string}
+        version: {type: string}
+        decision: {type: string}

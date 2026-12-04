@@ -270,3 +270,8 @@ components:
           enum: [VERIFIED, REJECTED]
         comment:
           type: [string, "null"]
+        anchorCode:
+          type: [string, "null"]
+          description: >
+            Workpaper anchor for the document verification. When the document library is enabled,
+            a document linked to several workpapers requires the anchor of the workpaper under review.

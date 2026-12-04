@@ -488,11 +488,18 @@ function primeClosingRoute(
     .mockImplementationOnce(() => financialSummaryResponse)
     .mockImplementationOnce(() => financialStatementsStructuredResponse)
     .mockImplementationOnce(() => workpapersResponse)
-    .mockResolvedValueOnce(jsonResponse(200, DEFAULT_IMPORT_VERSIONS))
-    .mockResolvedValueOnce(jsonResponse(200, EMPTY_MAPPING_SUGGESTIONS))
-    .mockResolvedValueOnce(jsonResponse(200, EMPTY_EXPORT_PACKS))
-    .mockResolvedValueOnce(jsonResponse(200, BLOCKED_MINIMAL_ANNEX))
-    .mockResolvedValueOnce(jsonResponse(200, DEFAULT_IMPORT_DIFF));
+    .mockResolvedValueOnce(jsonResponse(200, DEFAULT_IMPORT_VERSIONS));
+  // The diff request and the three detail panels can settle in either order.
+  const details: Record<string, unknown> = {
+    "mappings/suggestions": EMPTY_MAPPING_SUGGESTIONS, "export-packs": EMPTY_EXPORT_PACKS,
+    "minimal-annex": BLOCKED_MINIMAL_ANNEX, "imports/balance/versions/2/diff-previous": DEFAULT_IMPORT_DIFF
+  };
+  const respondToDetail = async (input: RequestInfo | URL) => {
+    const suffix = String(input).split("/" + CLOSING_FOLDER.id + "/")[1];
+    if (!(suffix in details)) throw new Error("Unexpected dossier detail " + suffix);
+    return jsonResponse(200, details[suffix]);
+  };
+  Object.keys(details).forEach(() => fetchMock.mockImplementationOnce(respondToDetail));
 }
 
 function expectNoControlsNominalBlocks() {
@@ -531,9 +538,9 @@ function expectNoPrototypeMicrocopy(container: HTMLElement = document.body) {
 async function expectControlsState(text: string) {
   expect(await expectVisibleText(text)).toBeInTheDocument();
   expect(await screen.findByLabelText("tenant actif")).toHaveTextContent("Tenant Alpha");
-  expect(screen.getByText("Dossier courant")).toBeInTheDocument();
+  expect(screen.getByRole("main", { name: "Dossier courant" })).toBeInTheDocument();
   expect(screen.getByText("Closing FY26")).toBeInTheDocument();
-  expect(screen.getByRole("tab", { name: "Controles" })).toBeInTheDocument();
+  expect(screen.getByRole("tab", { name: "Revue" })).toBeInTheDocument();
   expect(await screen.findByText("Aucun pack auditable genere.")).toBeInTheDocument();
   expect(await screen.findByText("Suggestions de mapping a revoir")).toBeInTheDocument();
   expect(await screen.findByText("Annexe minimale")).toBeInTheDocument();
@@ -698,22 +705,22 @@ describe("router", () => {
 
       const firstFolder = await screen.findByText("Closing FY26");
       const archivedFolder = await screen.findByText("Closing FY25");
-      const archivedCard = archivedFolder.closest("article");
+      const archivedCard = archivedFolder.closest("tr");
 
       expect(firstFolder).toBeInTheDocument();
       expect(archivedFolder).toBeInTheDocument();
       expectNodeBefore(firstFolder, archivedFolder);
       expect(screen.queryByText("Cross-tenant folder")).not.toBeInTheDocument();
-      expect(screen.getAllByRole("link", { name: "Ouvrir" })).toHaveLength(2);
+      expect(within(screen.getByRole("table", {name: "liste dossiers"})).getAllByRole("link")).toHaveLength(2);
       expect(await screen.findByLabelText("tenant actif")).toHaveTextContent("Tenant Alpha");
       expect(screen.getByText("Portefeuille de closing")).toBeInTheDocument();
       expect(screen.queryByLabelText("Closing folder id")).not.toBeInTheDocument();
       expect(screen.queryByText("Surface de demonstration interne")).not.toBeInTheDocument();
 
       expect(archivedCard).not.toBeNull();
-      expect(within(archivedCard as HTMLElement).getByText("Reference externe")).toBeInTheDocument();
+      expect(screen.getByRole("columnheader", { name: "Référence" })).toBeInTheDocument();
       expect(within(archivedCard as HTMLElement).getByText("aucune")).toBeInTheDocument();
-      expect(within(archivedCard as HTMLElement).getByText("Archive")).toBeInTheDocument();
+      expect(within(archivedCard as HTMLElement).getByText("Dossier archive")).toBeInTheDocument();
 
       expect(fetchMock).toHaveBeenCalledTimes(3);
       expect(fetchMock.mock.calls[1]?.[0]).toBe("/api/me");
@@ -747,16 +754,16 @@ describe("router", () => {
 
       renderRoute("/");
 
-      const folderCard = (await screen.findByText("Closing FY26")).closest("article");
+      const folderCard = (await screen.findByText("Closing FY26")).closest("tr");
       expect(folderCard).not.toBeNull();
       expect(fetchMock).toHaveBeenCalledTimes(3);
       expect(fetchMock.mock.calls.map((call) => String(call[0]))).not.toContain(
         `/api/closing-folders/${CLOSING_FOLDER.id}/controls`
       );
 
-      await user.click(within(folderCard as HTMLElement).getByRole("link", { name: "Ouvrir" }));
+      await user.click(within(folderCard as HTMLElement).getByRole("link", { name: "Closing FY26" }));
 
-      expect(await screen.findByText("Dossier courant")).toBeInTheDocument();
+      expect(await screen.findByRole("main", { name: "Dossier courant" })).toBeInTheDocument();
       expect(await screen.findByText("Etat de preparation")).toBeInTheDocument();
       expect(await screen.findByText("Justifications / Preuves")).toBeInTheDocument();
       expect(await screen.findByText("Suggestions de mapping a revoir")).toBeInTheDocument();
@@ -999,7 +1006,7 @@ describe("router", () => {
       renderRoute(CLOSING_ROUTE);
 
       expect(await screen.findByText("Closing FY26")).toBeInTheDocument();
-      expect(screen.getByText("Dossier courant")).toBeInTheDocument();
+      expect(screen.getByRole("main", { name: "Dossier courant" })).toBeInTheDocument();
       expect(await expectVisibleText("chargement controles")).toBeInTheDocument();
       expect(await screen.findByText("Aucun pack auditable genere.")).toBeInTheDocument();
       expect(fetchMock).toHaveBeenCalledTimes(13);
@@ -1027,16 +1034,16 @@ describe("router", () => {
 
       const cockpit = await screen.findByRole("region", { name: "Closing FY26" });
 
-      expect(within(cockpit).getByText("Dossier courant")).toBeInTheDocument();
+      expect(screen.getByRole("heading", {name: "Closing FY26"})).toBeInTheDocument();
       expect(within(cockpit).getByText("Action requise avant revue")).toBeInTheDocument();
-      expect(within(cockpit).getByText("Revue humaine requise")).toBeInTheDocument();
-      expect(within(cockpit).getByText("Statut du dossier")).toBeInTheDocument();
+      expect(within(cockpit).getByText(/Revue humaine requise[.]/)).toBeInTheDocument();
+      expect(within(cockpit).getByRole("heading", {name: "Synthèse du dossier"})).toBeInTheDocument();
       expect(within(cockpit).getByText("Dossier en preparation")).toBeInTheDocument();
       expect(within(cockpit).getByText("Reference dossier")).toBeInTheDocument();
-      expect(within(cockpit).getByText("Debut periode")).toBeInTheDocument();
-      expect(within(cockpit).getByText("Fin periode")).toBeInTheDocument();
-      expect(within(cockpit).getByText("Prochaine action")).toBeInTheDocument();
-      expect(within(cockpit).getByText("Reprendre le mapping")).toBeInTheDocument();
+      expect(within(cockpit).getByText("Periode").parentElement).toHaveTextContent("01.01.2026");
+      expect(within(cockpit).getByText("Periode").parentElement).toHaveTextContent("31.12.2026");
+      expect(within(screen.getByRole("tabpanel",{name:"Synthèse"})).getByText("Prochaine action")).toBeInTheDocument();
+      expect(within(cockpit).getByRole("button", {name: "Reprendre le mapping"})).toBeInTheDocument();
       expect(within(cockpit).getByText("Points a traiter avant revue")).toBeInTheDocument();
       expect(within(cockpit).getByText("Mapping manuel incomplet")).toBeInTheDocument();
       expect(within(cockpit).getAllByText("Progression du closing").length).toBeGreaterThan(0);
@@ -1052,29 +1059,24 @@ describe("router", () => {
       ).toBeInTheDocument();
 
       const progression = within(cockpit).getByLabelText("progression closing");
-      expect(progression).toHaveTextContent("Dossier");
-      expect(progression).toHaveTextContent("en preparation");
-      expect(progression).toHaveTextContent("Import");
-      expect(progression).toHaveTextContent("Mapping");
-      expect(progression).toHaveTextContent("Controles");
-      expect(progression).toHaveTextContent("Previsualisations");
-      expect(progression).toHaveTextContent("Preuves");
-      expect(progression).toHaveTextContent("Export");
-      expect(progression).toHaveTextContent("indetermine");
+      for (const step of ["Import", "Mapping", "Bouclement", "Justifications", "États", "Revue", "Export"]) {
+        expect(progression).toHaveTextContent(step);
+      }
 
       expect(within(cockpit).getByRole("navigation", { name: "Sections du dossier" })).toBeInTheDocument();
-      expect(cockpit).not.toHaveTextContent("/api/");
-      expect(cockpit).not.toHaveTextContent(CLOSING_FOLDER.id);
-      expect(cockpit).not.toHaveTextContent(ACTIVE_TENANT.tenantId);
-      expect(cockpit).not.toHaveTextContent("Prepared for human review");
-      expect(cockpit).not.toHaveTextContent("Status");
-      expect(cockpit).not.toHaveTextContent("External ref");
-      expect(cockpit).not.toHaveTextContent("Period start on");
-      expect(cockpit).not.toHaveTextContent("Period end on");
-      expect(cockpit).not.toHaveTextContent("Human review required");
-      expect(cockpit).not.toHaveTextContent("ready for review");
-      expect(cockpit).not.toHaveTextContent("reviewed");
-      expect(cockpit).not.toHaveTextContent("DRAFT");
+      const synthesis = screen.getByRole("tabpanel", {name:"Synthèse"});
+      expect(synthesis).not.toHaveTextContent("/api/");
+      expect(synthesis).not.toHaveTextContent(CLOSING_FOLDER.id);
+      expect(synthesis).not.toHaveTextContent(ACTIVE_TENANT.tenantId);
+      expect(synthesis).not.toHaveTextContent("Prepared for human review");
+      expect(synthesis).not.toHaveTextContent("Status");
+      expect(synthesis).not.toHaveTextContent("External ref");
+      expect(synthesis).not.toHaveTextContent("Period start on");
+      expect(synthesis).not.toHaveTextContent("Period end on");
+      expect(synthesis).not.toHaveTextContent("Human review required");
+      expect(synthesis).not.toHaveTextContent("ready for review");
+      expect(synthesis).not.toHaveTextContent("reviewed");
+      expect(synthesis).not.toHaveTextContent("DRAFT");
       expect(fetchMock).toHaveBeenCalledTimes(13);
     });
 
@@ -1098,7 +1100,7 @@ describe("router", () => {
       expect(within(cockpit).getByText("Points a traiter avant revue")).toBeInTheDocument();
       expect(within(cockpit).getByText("Previsualisations a revoir")).toBeInTheDocument();
       expect(within(cockpit).getByLabelText("progression closing")).toHaveTextContent(
-        "Previsualisations"
+        "États"
       );
       expect(cockpit).not.toHaveTextContent("Dossier bloque");
       expect(cockpit).not.toHaveTextContent("DRAFT");
@@ -1131,7 +1133,7 @@ describe("router", () => {
       expect(
         within(cockpit).getAllByText("Aucun point prioritaire signale. Poursuivez la revue du dossier.").length
       ).toBeGreaterThan(0);
-      expect(within(cockpit).getByText("Revue humaine requise")).toBeInTheDocument();
+      expect(within(cockpit).getByText(/Revue humaine requise[.]/)).toBeInTheDocument();
       expect(cockpit).toHaveTextContent("Previsualisation non statutaire");
       expect(cockpit).not.toHaveTextContent("Dossier bloque");
       expect(cockpit).not.toHaveTextContent("DRAFT");
@@ -1148,36 +1150,27 @@ describe("router", () => {
 
       const cockpit = await screen.findByRole("region", { name: "Closing FY26" });
       const tablist = within(cockpit).getByRole("tablist", { name: "Panneaux du workbench" });
-      const overviewPanel = await screen.findByRole("tabpanel", { name: "Vue d'ensemble" });
+      const overviewPanel = await screen.findByRole("tabpanel", { name: "Synthèse" });
 
-      expect(container.firstElementChild).toHaveClass("overflow-x-hidden");
-      expect(container.querySelector("main")).toHaveClass("min-w-0", "overflow-x-hidden");
+      expect(container.querySelector("main")).toHaveClass("min-w-0");
       expect(overviewPanel).toHaveClass("min-w-0", "overflow-x-hidden");
-      expect(within(tablist).getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
-        "Vue d'ensemble",
-        "Import",
-        "Mapping",
-        "Controles",
-        "Previsualisations",
-        "Preuves",
-        "Export"
+      expect(within(tablist).getAllByRole("tab").map(tab => tab.getAttribute("aria-label"))).toEqual([
+        "Import", "Mapping", "Bouclement", "Justifications", "États", "Revue", "Export"
       ]);
-      expect(within(tablist).getByRole("tab", { name: "Vue d'ensemble" })).toHaveAttribute(
-        "aria-selected",
-        "true"
-      );
+      expect(within(tablist).queryByRole("tab", { selected: true })).toBeNull();
+      expect(screen.getByRole("link", {name: "Synthèse"})).toBeInTheDocument();
       expect(screen.getAllByRole("tabpanel")).toHaveLength(1);
       expect(screen.queryByRole("tabpanel", { name: "Import" })).not.toBeInTheDocument();
       expect(screen.queryByRole("tabpanel", { name: "Mapping" })).not.toBeInTheDocument();
       expect(screen.queryByRole("heading", { name: "Revue des imports balance" })).not.toBeInTheDocument();
       expect(screen.queryByRole("heading", { name: "Revue du mapping" })).not.toBeInTheDocument();
 
-      expect(within(cockpit).getByText("Tenant actif : Tenant Alpha - Periode :")).toBeInTheDocument();
+      expect(screen.getByLabelText("tenant actif")).toBeInTheDocument();
       expect(within(cockpit).getByText("Action requise avant revue")).toBeInTheDocument();
-      expect(within(cockpit).getByText("Prochaine action")).toBeInTheDocument();
+      expect(within(screen.getByRole("tabpanel",{name:"Synthèse"})).getByText("Prochaine action")).toBeInTheDocument();
       expect(within(cockpit).getByText("Mapping manuel incomplet")).toBeInTheDocument();
       expect(within(cockpit).getByLabelText("progression closing")).toHaveTextContent("Mapping");
-      expect(within(overviewPanel).getByText("Decision du moment")).toBeInTheDocument();
+      expect(within(overviewPanel).getByText("Synthèse du dossier")).toBeInTheDocument();
       expect(within(overviewPanel).getByText("Tenant Alpha")).toBeInTheDocument();
       expect(within(overviewPanel).getByText("Points a traiter")).toBeInTheDocument();
       expect(overviewPanel).not.toHaveTextContent("/api/");
@@ -1237,103 +1230,16 @@ describe("router", () => {
       const mappingTable = within(mappingPanel).getByRole("table", {
         name: "Table de revue du mapping manuel"
       });
-      const mappingLine = await within(mappingPanel).findByLabelText(`ligne mapping ${longAccountCode}`);
-      const mappingHead = mappingTable.querySelector("thead");
-
-      if (!(mappingHead instanceof HTMLElement)) {
-        throw new Error("mapping table head not found");
-      }
-
-      expect(mappingPanel).toHaveClass("overflow-x-hidden");
-      expect(mappingTable.parentElement).toHaveClass("min-w-0", "overflow-hidden");
-      expect(mappingHead).toHaveClass("hidden", "2xl:table-header-group");
-      expect(mappingHead).not.toHaveClass("md:table-header-group");
-      expect(mappingTable.querySelector("article")).toBeNull();
-      expect(mappingLine).toHaveClass("grid", "min-w-0", "gap-4", "lg:items-start", "2xl:table-row");
-      expect(mappingLine.className).toContain(
-        "lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)]"
-      );
-      expect(mappingLine).not.toHaveClass("md:table-row");
-      expect(within(mappingLine).getByText(longAccountLabel)).toHaveClass("break-words");
-      expect(within(mappingLine).getByText(longAccountCode)).toHaveClass("break-all");
-      const amountCell = within(mappingLine).getByText("Montants importés").closest("td");
-
-      if (!(amountCell instanceof HTMLElement)) {
-        throw new Error("mapping amount cell not found");
-      }
-
-      expect(amountCell).toHaveClass(
-        "lg:col-start-1",
-        "lg:row-start-2",
-        "2xl:table-cell",
-        "2xl:pr-6"
-      );
-      expect(amountCell).not.toHaveClass("md:table-cell");
-      expect(within(mappingLine).getByText("CHF 1 234 567 890.00")).toHaveClass(
-        "text-right",
-        "tabular-nums",
-        "whitespace-nowrap"
-      );
-      expect(within(mappingTable).getByRole("columnheader", { name: "Affectation" })).toHaveClass(
-        "w-[44%]",
-        "pl-6"
-      );
-      const targetSelect = within(mappingLine).getByLabelText("Cible");
-      const affectationCell = targetSelect.closest("td");
-
-      if (!(affectationCell instanceof HTMLElement)) {
-        throw new Error("mapping affectation cell not found");
-      }
-
-      expect(affectationCell).toHaveClass(
-        "lg:col-start-2",
-        "lg:row-start-1",
-        "lg:row-span-2",
-        "2xl:table-cell",
-        "2xl:pl-6"
-      );
-      expect(affectationCell).not.toHaveClass("md:table-cell");
-      expect(targetSelect).toHaveClass(
-        "w-full",
-        "min-w-0",
-        "max-w-full",
-        "truncate"
-      );
-      expect(targetSelect).toHaveValue(
-        "PL.REVENUE.EXTRA.LONG.TARGET.CODE"
-      );
-      const selectedLongTargetCode = within(mappingLine).getAllByTitle(
-        "PL.REVENUE.EXTRA.LONG.TARGET.CODE"
-      )[0];
-      const selectedLongTargetDisplay = selectedLongTargetCode?.parentElement;
-
-      if (!(selectedLongTargetDisplay instanceof HTMLElement)) {
-        throw new Error("selected long target display not found");
-      }
-
-      expect(within(selectedLongTargetDisplay).getByText("Produit avec libelle long")).toHaveClass(
-        "break-words",
-        "font-medium"
-      );
-      expect(selectedLongTargetCode).toHaveClass(
-        "max-w-full",
-        "truncate"
-      );
-      expect(within(mappingLine).getByText("Aucun changement")).toHaveClass(
-        "text-center"
-      );
-      const actionCell = within(mappingLine).getByText("Action").closest("td");
-
-      if (!(actionCell instanceof HTMLElement)) {
-        throw new Error("mapping action cell not found");
-      }
-
-      expect(actionCell).toHaveClass("lg:col-start-2", "lg:row-start-3", "2xl:table-cell");
-      expect(actionCell).not.toHaveClass("md:table-cell");
-      expect(within(mappingLine).getByRole("button", { name: "Retirer l'affectation" })).toHaveClass(
-        "w-full"
-      );
-      expect(within(mappingLine).queryByRole("button", { name: "Affecter" })).not.toBeInTheDocument();
+      const row = within(mappingTable).getByLabelText("ligne mapping " + longAccountCode);
+      expect(row).toHaveTextContent(longAccountCode);
+      expect(row).toHaveTextContent(longAccountLabel);
+      expect(row).toHaveTextContent("1 234 567 890.00");
+      expect(row.querySelector(".amount")).not.toBeNull();
+      await userEvent.setup().click(within(row).getByRole("button"));
+      const detail = screen.getByRole("complementary",{name: "Détail du compte " + longAccountCode});
+      expect(detail).toHaveTextContent(longAccountLabel);
+      expect(within(detail).getByLabelText("Cible")).toBeInTheDocument();
+      expect(within(detail).getByRole("button",{name:"Retirer l'affectation"})).toBeInTheDocument();
       expect(mappingPanel).not.toHaveTextContent("/api/");
       expect(mappingPanel).not.toHaveTextContent(CLOSING_FOLDER.id);
       expect(fetchMock).toHaveBeenCalledTimes(13);
@@ -1426,12 +1332,12 @@ describe("router", () => {
       expect(await screen.findByText("Closing FY26")).toBeInTheDocument();
       expect(await screen.findByLabelText("tenant actif")).toHaveTextContent("Tenant Alpha");
       expect(screen.getByText("EXT-26")).toBeInTheDocument();
-      expect(screen.getByText("01.01.2026")).toBeInTheDocument();
-      expect(screen.getByText("31.12.2026")).toBeInTheDocument();
+      expect(screen.getAllByText(/01[.]01[.]2026/)[0]).toBeInTheDocument();
+      expect(screen.getAllByText(/31[.]12[.]2026/)[0]).toBeInTheDocument();
       expect(screen.getByText("Dossier en preparation")).toBeInTheDocument();
       expect(screen.queryByText("DRAFT")).not.toBeInTheDocument();
 
-      await openWorkbenchPanel("Controles");
+      await openWorkbenchPanel("Revue");
 
       const readinessHeading = screen.getByRole("heading", { name: "Resume de preparation" });
       const controlsHeading = screen.getByRole("heading", { name: "Controles" });
@@ -1459,9 +1365,11 @@ describe("router", () => {
       expectDefinitionValue(readinessBlock as HTMLElement, "comptes mappes", "2");
       expectDefinitionValue(readinessBlock as HTMLElement, "comptes non mappes", "0");
 
+      expect(within(controlsBlock as HTMLElement).getByText("Aucun contrôle en échec.")).toBeInTheDocument();
+      await userEvent.setup().click(within(controlsBlock as HTMLElement).getByRole("button",{name:"Tous les contrôles"}));
       expect(within(controlsBlock as HTMLElement).getByText("dernier import valide")).toBeInTheDocument();
       expect(within(controlsBlock as HTMLElement).getByText("mapping manuel complet")).toBeInTheDocument();
-      expect(within(controlsBlock as HTMLElement).getAllByText("ok")).toHaveLength(2);
+      expect(within(controlsBlock as HTMLElement).getAllByText("✓ Conforme")).toHaveLength(2);
       expect(
         within(controlsBlock as HTMLElement).getByText(READY_CONTROLS.controls[0].message)
       ).toBeInTheDocument();
@@ -1498,18 +1406,8 @@ describe("router", () => {
         `/api/closing-folders/${CLOSING_FOLDER.id}/imports/balance/versions`
       );
       expect((fetchMock.mock.calls[8]?.[1] as RequestInit | undefined)?.method).toBe("GET");
-      expect(fetchMock.mock.calls[9]?.[0]).toBe(
-        `/api/closing-folders/${CLOSING_FOLDER.id}/mappings/suggestions`
-      );
-      expect(fetchMock.mock.calls[10]?.[0]).toBe(
-        `/api/closing-folders/${CLOSING_FOLDER.id}/export-packs`
-      );
-      expect(fetchMock.mock.calls[11]?.[0]).toBe(
-        `/api/closing-folders/${CLOSING_FOLDER.id}/minimal-annex`
-      );
-      expect(fetchMock.mock.calls[12]?.[0]).toBe(
-        `/api/closing-folders/${CLOSING_FOLDER.id}/imports/balance/versions/2/diff-previous`
-      );
+      const expectedDetails = ["mappings/suggestions","export-packs","minimal-annex","imports/balance/versions/2/diff-previous"].map(path => "/api/closing-folders/" + CLOSING_FOLDER.id + "/" + path);
+      expect(fetchMock.mock.calls.slice(9,13).map(call => String(call[0])).sort()).toEqual(expectedDetails.sort());
       expect(getRequestHeaders(fetchMock, 1)["X-Tenant-Id"]).toBeUndefined();
       expect(getRequestHeaders(fetchMock, 2)["X-Tenant-Id"]).toBe(ACTIVE_TENANT.tenantId);
       expect(getRequestHeaders(fetchMock, 3)["X-Tenant-Id"]).toBe(ACTIVE_TENANT.tenantId);
@@ -1534,7 +1432,7 @@ describe("router", () => {
       expect(await screen.findByText("Closing FY26")).toBeInTheDocument();
       expect(await screen.findByText("Aucun pack auditable genere.")).toBeInTheDocument();
 
-      await openWorkbenchPanel("Controles");
+      await openWorkbenchPanel("Revue");
 
       const readinessBlock = screen.getByRole("heading", { name: "Resume de preparation" }).closest("section");
       const controlsBlock = screen.getByRole("heading", { name: "Controles" }).closest("section");
@@ -1555,11 +1453,13 @@ describe("router", () => {
       expectDefinitionValue(readinessBlock as HTMLElement, "comptes mappes", "1");
       expectDefinitionValue(readinessBlock as HTMLElement, "comptes non mappes", "2");
 
+      expect(within(controlsBlock as HTMLElement).queryByText("dernier import valide")).toBeNull();
+      await userEvent.setup().click(within(controlsBlock as HTMLElement).getByRole("button",{name:"Tous les contrôles"}));
       const importLabel = within(controlsBlock as HTMLElement).getByText("dernier import valide");
       const mappingLabel = within(controlsBlock as HTMLElement).getByText("mapping manuel complet");
-      expectNodeBefore(importLabel, mappingLabel);
-      expect(within(controlsBlock as HTMLElement).getByText("ok")).toBeInTheDocument();
-      expect(within(controlsBlock as HTMLElement).getByText("bloquant")).toBeInTheDocument();
+      expectNodeBefore(mappingLabel, importLabel);
+      expect(within(controlsBlock as HTMLElement).getByText("✓ Conforme")).toBeInTheDocument();
+      expect(within(controlsBlock as HTMLElement).getByText("✕ Bloquant")).toBeInTheDocument();
       expect(
         within(controlsBlock as HTMLElement).getByText(BLOCKED_CONTROLS.controls[0].message)
       ).toBeInTheDocument();
@@ -1571,8 +1471,8 @@ describe("router", () => {
         within(nextActionBlock as HTMLElement).getByText("completer le mapping manuel")
       ).toBeInTheDocument();
       expectDefinitionValue(nextActionBlock as HTMLElement, "action possible", "oui");
-      const pathNode = within(nextActionBlock as HTMLElement).getByText(BLOCKED_CONTROLS.nextAction.path);
-      expect(pathNode.closest("a")).toBeNull();
+      expect(within(nextActionBlock as HTMLElement).queryByText(BLOCKED_CONTROLS.nextAction.path)).toBeNull();
+      expect(within(controlsBlock as HTMLElement).getByRole("button",{name:"Ouvrir le mapping"})).toBeEnabled();
 
       expect(
         within(unmappedBlock as HTMLElement).getByRole("columnheader", { name: "Compte" })
@@ -1790,7 +1690,7 @@ describe("router authenticated session", () => {
     expect(container.outerHTML).not.toContain("private-subject");
     expect(container.outerHTML).not.toContain(SESSION_TOKEN);
     const logout = screen.getByRole("button", { name: "Déconnexion" });
-    expect(logout.parentElement).toHaveClass("flex-wrap", "min-w-0");
+    expect(logout.closest(".rail-session")).toBeInTheDocument();
     logout.focus();
     expect(logout).toHaveFocus();
     await userEvent.setup().keyboard("{Enter}");
@@ -1976,7 +1876,7 @@ describe("router authenticated session", () => {
     await waitFor(() => { expect(browser.createObjectURL).toHaveBeenCalledTimes(1); });
     expect(browser.click).toHaveBeenCalledTimes(1);
     expect(browser.revokeObjectURL).toHaveBeenCalledWith("blob:session-download");
-    expect(container.querySelector("a[download]")).toBeNull();
+    expect(container.querySelector('a[download][href^="blob:"]')).toBeNull();
   });
 
   it("discards an export success invalidated between the real client and its panel handler", async () => {

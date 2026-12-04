@@ -120,6 +120,69 @@ paths:
           description: Closing folder absent or outside tenant
         "409":
           description: Closing folder archived or no balance import available
+  /api/closing-folders/{closingFolderId}/mappings/manual/batch:
+    post:
+      operationId: applyManualMappingBatch
+      summary: Apply a common target to an expressly selected set within one transaction
+      security:
+        - cookieSession: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - { in: header, name: X-Tenant-Id, required: true, schema: { type: string, format: uuid } }
+        - { in: path, name: closingFolderId, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [importVersion, taxonomyVersion, targetCode, accounts]
+              properties:
+                importVersion: { type: integer, minimum: 1 }
+                taxonomyVersion: { type: integer, minimum: 1 }
+                targetCode: { type: string }
+                accounts:
+                  type: array
+                  minItems: 1
+                  maxItems: 500
+                  items:
+                    type: object
+                    required: [accountCode, expectedTarget]
+                    properties:
+                      accountCode: { type: string }
+                      expectedTarget: { type: [string, 'null'] }
+      responses:
+        '200':
+          description: Exact ordered results. Each change and its audit event commit together.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [applied, results, conflicts]
+                properties:
+                  applied: { const: true }
+                  conflicts: { type: array, maxItems: 0 }
+                  results:
+                    type: array
+                    items:
+                      type: object
+                      required: [mapping, outcome]
+                      properties:
+                        mapping:
+                          type: object
+                          required: [accountCode, targetCode]
+                          properties: { accountCode: { type: string }, targetCode: { type: string } }
+                        outcome: { enum: [CREATED, UPDATED, NOOP] }
+        '409':
+          description: Archived folder or an obsolete basis. Stale selections return applied false, an empty results array and the affected account codes in conflicts. No mapping is changed.
+        '400':
+          description: Invalid selection or target. Invalid input, INVALID_TENANT_HEADER, AMBIGUOUS_CREDENTIALS or REQUEST_REJECTED.
+        '401':
+          description: Authentication required or SESSION_EXPIRED.
+        '403':
+          description: ACCESS_DENIED or ACCESS_REVOKED. Unsafe session commands can return CSRF_REJECTED.
+        '404': { description: Folder unavailable in tenant scope }
 components:
   securitySchemes:
     cookieSession:
@@ -206,6 +269,7 @@ components:
       type: object
       required: [accountCode, targetCode]
       properties:
+        id: {type: string, format: uuid, description: Identifiant persistant pour la consultation du journal.}
         accountCode: { type: string }
         targetCode: { type: string }
     ManualMappingSummary:

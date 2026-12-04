@@ -52,7 +52,13 @@ data class WorkpaperItemReadModel(
   val isCurrentStructure: Boolean,
   val workpaper: WorkpaperDetailsReadModel?,
   val documents: List<WorkpaperDocumentReadModel>,
-  val documentVerificationSummary: WorkpaperDocumentVerificationSummaryReadModel?
+  val documentVerificationSummary: WorkpaperDocumentVerificationSummaryReadModel?,
+  @get:com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+  val decisionOnCurrentBasis: Boolean? = null,
+  @get:com.fasterxml.jackson.annotation.JsonIgnore val dependencyBasis: String? = null,
+  @get:com.fasterxml.jackson.annotation.JsonIgnore val currentBasis: String? = null,
+  @get:com.fasterxml.jackson.annotation.JsonIgnore val correctionRequestId:String? = null,
+  @get:com.fasterxml.jackson.annotation.JsonIgnore val correctionOpen: Boolean = false
 )
 
 data class WorkpaperDetailsReadModel(
@@ -145,7 +151,7 @@ private fun WorkpaperItem.toReadModel(): WorkpaperItemReadModel =
     summaryBucketCode = summaryBucketCode,
     statementKind = statementKind,
     breakdownType = breakdownType,
-    isCurrentStructure = isCurrentStructure,
+    isCurrentStructure = isCurrentStructure, decisionOnCurrentBasis = decisionOnCurrentBasis, currentBasis=currentBasis, dependencyBasis=dependencyBasis, correctionOpen=correctionOpen, correctionRequestId=correctionRequestId,
     workpaper = workpaper?.toReadModel(),
     documents = documents.map { it.toReadModel() },
     documentVerificationSummary = documentVerificationSummary?.toReadModel()

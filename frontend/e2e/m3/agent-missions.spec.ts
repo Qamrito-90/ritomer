@@ -373,6 +373,7 @@ test(startupOnly ? "start and stop the local M3 services" : "four decisions and 
     await page.goto("http://127.0.0.1:5173/closing-folders/" + folder);
     await page.getByRole("button", { name: "Camille Démo" }).click();
     await page.getByRole("tab", { name: "Mapping", exact: true }).click();
+    await page.locator("summary").filter({hasText:/^Assistance$/}).click();
     return page;
   }
   async function arm() {
@@ -478,6 +479,7 @@ test(startupOnly ? "start and stop the local M3 services" : "four decisions and 
       }
       await page.reload();
       await page.getByRole("tab",{name:"Mapping",exact:true}).click();
+      await page.locator("summary").filter({hasText:/^Assistance$/}).click();
       const card=page.getByRole("article",{name:"Préparer une proposition pour le compte 1000",exact:true}).filter({hasText:id});
       await expect(card.getByText(label,{exact:true}).first()).toBeVisible();
       await card.getByText("Suivre la mission").click();

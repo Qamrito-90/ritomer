@@ -1,5 +1,8 @@
 package ch.qamwaq.ritomer.mapping.api
 
+import ch.qamwaq.ritomer.mapping.application.BatchMappingCommand
+import ch.qamwaq.ritomer.mapping.application.BatchMappingResult
+import org.springframework.web.bind.annotation.PostMapping
 import com.fasterxml.jackson.annotation.JsonInclude
 import ch.qamwaq.ritomer.identity.access.TenantAccessContext
 import ch.qamwaq.ritomer.identity.access.TenantAccessResolver
@@ -55,6 +58,12 @@ class ManualMappingController(
     return ResponseEntity.status(status).body(result.mapping.toResponse())
   }
 
+  @PostMapping("/batch")
+  fun applyBatch(@PathVariable closingFolderId: UUID, @RequestBody command: BatchMappingCommand): ResponseEntity<BatchMappingResult> {
+    val result = manualMappingService.applyBatch(resolveTenantAccess(), closingFolderId, command)
+    return ResponseEntity.status(if (result.applied) HttpStatus.OK else HttpStatus.CONFLICT).body(result)
+  }
+
   @DeleteMapping
   fun delete(
     @PathVariable closingFolderId: UUID,
@@ -108,7 +117,7 @@ data class ManualMappingLineResponse(
 
 data class ManualMappingEntryResponse(
   val accountCode: String,
-  val targetCode: String
+  val targetCode: String, @get:com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) val id: UUID? = null
 )
 
 data class ManualMappingSummaryResponse(
@@ -158,7 +167,7 @@ private fun ManualMappingLineProjection.toResponse(): ManualMappingLineResponse 
 
 private fun ManualMappingEntry.toResponse(): ManualMappingEntryResponse =
   ManualMappingEntryResponse(
-    accountCode = accountCode,
+    id = id, accountCode = accountCode,
     targetCode = targetCode
   )
 

@@ -282,10 +282,10 @@ function renderClosingRoute() {
 }
 
 async function waitForNominalShell(fetchMock: ReturnType<typeof vi.fn>) {
-  await screen.findByText("Dossier courant");
-  await screen.findByText("Progression dossier");
-  await screen.findByRole("tab", { name: "Previsualisations" });
-  await screen.findByRole("tab", { name: "Preuves" });
+  await screen.findByRole("main", { name: "Dossier courant" });
+  await screen.findByRole("tablist", {name:"Panneaux du workbench"});
+  await screen.findByRole("tab", { name: "États" });
+  await screen.findByRole("tab", { name: "Justifications" });
   await waitFor(() => {
     expect(fetchMock).toHaveBeenCalledTimes(13);
   });
@@ -354,12 +354,12 @@ describe("router workpapers smoke", () => {
     renderClosingRoute();
     await waitForNominalShell(fetchMock);
 
-    expectNodeBefore(screen.getByText("Dossier courant"), screen.getByText("Progression dossier"));
+    expectNodeBefore(screen.getByRole("main", { name: "Dossier courant" }), screen.getByRole("tablist", {name:"Panneaux du workbench"}));
     expectNodeBefore(
-      screen.getByRole("tab", { name: "Previsualisations" }),
-      screen.getByRole("tab", { name: "Preuves" })
+      screen.getByRole("tab", { name: "Justifications" }),
+      screen.getByRole("tab", { name: "États" })
     );
-    await user.click(screen.getByRole("tab", { name: "Preuves" }));
+    await user.click(screen.getByRole("tab", { name: "Justifications" }));
     expect(await screen.findByRole("heading", { name: "Continuer les preuves" })).toBeVisible();
     expect(screen.getByText("Justifications / Preuves")).toBeVisible();
     expect(getRequestPaths(fetchMock)).toEqual([
@@ -527,12 +527,12 @@ describe("router workpaper session downloads", () => {
       headers: { "Content-Type": "application/pdf", "Content-Disposition": "attachment; filename=session-support.pdf" }
     }));
     await screen.findByText("session-support.pdf");
-    await userEvent.setup().click(screen.getByRole("tab", { name: "Preuves" }));
+    await userEvent.setup().click(screen.getByRole("tab", { name: "Justifications" }));
     await userEvent.setup().click(screen.getByRole("button", { name: "Telecharger la piece" }));
     await waitFor(() => { expect(browser.createObjectURL).toHaveBeenCalledTimes(1); });
     expect(browser.click).toHaveBeenCalledTimes(1);
     expect(browser.revokeObjectURL).toHaveBeenCalledWith("blob:session-document");
-    expect(container.querySelector("a[download]")).toBeNull();
+    expect(container.querySelector('a[download][href^="blob:"]')).toBeNull();
     const downloadInit = fetchMock.mock.calls.find(([path]) => String(path).endsWith(`/${SESSION_DOCUMENT.id}/content`))?.[1];
     expect(downloadInit?.headers).toEqual({ "X-Tenant-Id": ACTIVE_TENANT.tenantId });
     expect(downloadInit?.credentials).toBe("same-origin");
@@ -564,7 +564,7 @@ describe("router workpaper session downloads", () => {
     }
     const { router, fetchMock } = primeSessionDocumentRoute(() => phase === "headers" ? headers.promise : response);
     await screen.findByText("session-support.pdf");
-    await userEvent.setup().click(screen.getByRole("tab", { name: "Preuves" }));
+    await userEvent.setup().click(screen.getByRole("tab", { name: "Justifications" }));
     await userEvent.setup().click(screen.getByRole("button", { name: "Telecharger la piece" }));
     await waitFor(() => { expect(fetchMock.mock.calls.some(([path]) => String(path).endsWith(`/${SESSION_DOCUMENT.id}/content`))).toBe(true); });
     if (phase === "blob") await bodyStarted.promise;

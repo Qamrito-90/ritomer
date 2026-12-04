@@ -405,6 +405,8 @@ export function mapWorkpaperDecisionResult(
 export function formatWorkpaperMutationState(
   state: Exclude<WorkpaperMutationState, { kind: "idle" | "success" }>
 ) {
+  if (state.kind === "save_diverged") return "La version relue diffère de votre envoi. Votre texte local est conservé pour comparaison.";
+
   if (state.kind === "submitting") {
     return "enregistrement justification en cours";
   }

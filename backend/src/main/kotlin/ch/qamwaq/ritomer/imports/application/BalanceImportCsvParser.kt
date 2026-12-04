@@ -30,7 +30,15 @@ class BalanceImportBadRequestException(
 
 @Component
 class BalanceImportCsvParser {
-  fun parse(content: ByteArray): ParsedBalanceImport {
+  fun parse(content: ByteArray): ParsedBalanceImport = try {
+    parseRecords(content)
+  } catch (ex: java.io.UncheckedIOException) {
+    throw BalanceImportBadRequestException("CSV invalide.", listOf(BalanceImportValidationError(null, "file", "Vérifier les guillemets et la fin de ligne.")))
+  } catch (ex: java.io.IOException) {
+    throw BalanceImportBadRequestException("CSV invalide.", listOf(BalanceImportValidationError(null, "file", "Vérifier les guillemets et la fin de ligne.")))
+  }
+
+  private fun parseRecords(content: ByteArray): ParsedBalanceImport {
     if (content.isEmpty()) {
       throw BalanceImportBadRequestException(
         "CSV file must not be empty.",
@@ -128,6 +136,7 @@ class BalanceImportCsvParser {
         )
       }
       if (totalDebit.compareTo(totalCredit) != 0) {
+        errors.add(BalanceImportValidationError(null, "balance", "Débit ${totalDebit.toPlainString()} · Crédit ${totalCredit.toPlainString()} · Écart ${totalDebit.subtract(totalCredit).toPlainString()}"))
         errors.add(
           BalanceImportValidationError(
             line = null,

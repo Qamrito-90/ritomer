@@ -99,7 +99,7 @@ it.skipIf(process.platform !== "win32")("scopes reviewer read-only evidence to P
     // Router keeps Mapping before Preuves, with children mounted under hidden.
     // Both real reviewer views render this exact text; labels link each panel.
     await page.setContent(`<button role="tab" id="mapping-tab">Mapping</button>
-      <button role="tab" id="evidence-tab">Preuves</button>
+      <button role="tab" id="evidence-tab">Justifications</button>
       <section role="tabpanel" aria-labelledby="mapping-tab" id="mapping" hidden><p>lecture seule</p></section>
       <section role="tabpanel" aria-labelledby="evidence-tab" id="evidence"><p>lecture seule</p></section>`);
     const historical = page.getByText(/^lecture seule$/i).first();

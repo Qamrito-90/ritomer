@@ -1401,3 +1401,19 @@ n'est ajouté. La vraie fonction `reviewerWriteRequest`, utilisée par
 `page.evaluate`, est vérifiée hors DB pour méthode, corps, CSRF, tenant,
 absence d'Authorization et refus `403 ACCESS_DENIED`. Ces fixtures n'ouvrent
 aucun droit de campagne ; les records C1/C2 restent séparés et consommés.
+
+## Qualification locale du dossier avec les missions M3
+
+L’option `ritomer.closing-missions.enabled` associe les missions au journal sur une cible dédiée. Utiliser les valeurs littérales `true` ou `false` pour les trois options journal, missions et activation conjointe. L’environnement intégré utilise une seule base PostgreSQL et une seule stratégie Flyway.
+
+| Ressource | Valeur attendue |
+|---|---|
+| Profil et sessions | `local` seul, sessions navigateur actives |
+| PostgreSQL | 127.0.0.1:15471, base et rôle local `ritomer_ux_m3` sans privilèges d’administration |
+| Interface et API | 127.0.0.1:5173 et 127.0.0.1:8080 |
+| Simulateur et fichiers privés | 127.0.0.1:18049, `C:/dev/ritomer/out/ux96-m3-integrated/m2` |
+| Fournisseur réel | `ritomer.ai.mapping-local-inference.real-enabled=false` |
+| Capacités requises | Missions, inférence locale, journal et commandes d’écriture, préférences, succession, revue, activité, portefeuille, signalements de mapping, documents, comparaison et ordre de présentation |
+| Migrations | V1–V27 dans `public.flyway_schema_history`, avec V12 des missions |
+
+La campagne locale lie le JAR, le superviseur, les pilotes et les sources d’interface à leurs empreintes. Les contrôles vérifient l’identité des processus, la saisie humaine, le redémarrage de la JVM sur le même cluster et les bornes du nettoyage. Chaque exécution sensible relève de son record exact.

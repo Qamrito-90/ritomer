@@ -1,3 +1,4 @@
+import {comparisonSchema} from "./financial-statements-structured";
 import { z } from "zod";
 import { requestJson, type Fetcher } from "./http";
 import type { ActiveTenant } from "./me";
@@ -148,6 +149,7 @@ const structuredIncomeStatementSchema = z
 
 const minimalAnnexFinancialStatementsSchema = z
   .object({
+    comparison:comparisonSchema.optional(),
     presentationType: z.literal("STRUCTURED_PREVIEW"),
     latestImportVersion: z.number().int().positive(),
     taxonomyVersion: z.number().int().positive(),

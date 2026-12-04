@@ -6,7 +6,7 @@ import {
   type Fetcher,
   type SessionRequestPolicy
 } from "./http";
-import { loadMeShellState, type MeShellState } from "./me";
+import { loadMeShellState, sameMeContext, type MeShellState } from "./me";
 
 const csrfSchema = z.object({ headerName: z.literal("X-CSRF-TOKEN"), token: z.string().min(1).max(4096) }).strict();
 const actorSchema = z.object({ actorKey: z.string().min(1).max(128), displayLabel: z.string().min(1).max(200) }).strict();
@@ -51,6 +51,7 @@ export function createSessionCoordinator(fetcher: Fetcher = fetch) {
   let bootstrapAttempted = false;
   let disposed = false;
   let generationController = new AbortController();
+  let selectedTenant:{id:string;actor:string}|null=null;
   let returnPath = "/";
   let uninstall: (() => void) | null = null;
   let channel: BroadcastChannel | null = null;
@@ -71,7 +72,7 @@ export function createSessionCoordinator(fetcher: Fetcher = fetch) {
   }
 
   function clear(mode: SessionMode, error: SessionErrorKind | null = null, cancelNegotiation = true) {
-    csrf = null;
+    csrf = null;selectedTenant=null;
     advance(cancelNegotiation);
     publish({ mode, meState: null, actors: [], localLoginAvailable: false, oidcLoginAvailable: false, error });
   }
@@ -173,13 +174,44 @@ export function createSessionCoordinator(fetcher: Fetcher = fetch) {
   }
 
   const meRequester: typeof requestSessionJson = (input, init, injectedFetcher, timeoutMs) => requestSessionJson(input, { ...init, signal: generationController.signal }, injectedFetcher, timeoutMs);
-  const loadMe = () => boundedSessionRead(() => loadMeShellState(fetcher, meRequester));
+  async function loadMe():Promise<MeShellState> {
+    const choice=selectedTenant;
+    const state=await boundedSessionRead(()=>loadMeShellState(fetcher,meRequester,choice?.id));
+    if(!choice || state.kind==="auth_required")return state;
+    if(state.kind==="ready" && state.actorId===choice.actor && state.activeTenant.tenantId===choice.id &&
+      state.memberships?.some(m=>m.tenantId===choice.id))return state;
+    if(selectedTenant!==choice)throw new SessionInvalidatedError();
+    selectedTenant=null;
+    const fresh=await boundedSessionRead(()=>loadMeShellState(fetcher,meRequester));
+    if(fresh.kind!=="ready")return fresh;
+    return {kind:"tenant_context_required",memberships:fresh.memberships,actorId:fresh.actorId};
+  }
 
+  function chooseTenant(id:string):Promise<void> {
+    const me=snapshot.meState;
+    if(disposed || !["CONTEXT_REQUIRED","SESSION_READY","LEGACY_PROXY_TRANSITION"].includes(snapshot.mode) ||
+      !me || (me.kind!=="ready" && me.kind!=="tenant_context_required") || !me.actorId || !me.memberships?.some(m=>m.tenantId===id))return Promise.resolve();
+    if(me.kind==="ready" && me.activeTenant.tenantId===id)return Promise.resolve();
+    selectedTenant={id,actor:me.actorId};returnPath="/";
+    advance();pending=null;
+    const generation=snapshot.generation;
+    publish({mode:"INITIALIZING",meState:null,error:null});
+    return run(()=>negotiate(generation,false));
+  }
+
+  function publishLegacy(generation:number,meState:MeShellState){
+    if(!current(generation))return;
+    if(snapshot.mode==="LEGACY_PROXY_TRANSITION"){
+      if (sameMeContext(snapshot.meState, meState, true)) return;
+      advance(false);
+    }
+    publish({mode:"LEGACY_PROXY_TRANSITION",meState,error:null});
+  }
   async function negotiate(generation: number, mayRecoverInitial401: boolean, expectAnonymous = false) {
     try {
       if (capability === "legacy") {
         const meState = await loadMe();
-        if (current(generation)) publish({ mode: "LEGACY_PROXY_TRANSITION", meState, error: null });
+        publishLegacy(generation,meState);
         return;
       }
       const mayEnterLegacy = !sharedOnly && !bootstrapAttempted && capability === "unknown";
@@ -188,7 +220,7 @@ export function createSessionCoordinator(fetcher: Fetcher = fetch) {
       if (result.response.status === 404 && mayEnterLegacy) {
         capability = "legacy";
         const meState = await loadMe();
-        if (current(generation)) publish({ mode: "LEGACY_PROXY_TRANSITION", meState, error: null });
+        publishLegacy(generation,meState);
         return;
       }
       if (result.response.status === 401 && mayRecoverInitial401) {
@@ -226,7 +258,7 @@ export function createSessionCoordinator(fetcher: Fetcher = fetch) {
         } else clear("ERROR", meState.reason ?? "invalid_response");
         return;
       }
-      const sameContext = snapshot.mode === "SESSION_READY" && snapshot.localLoginAvailable === result.data.localLoginAvailable && csrf === result.data.csrf.token && JSON.stringify(snapshot.meState) === JSON.stringify(meState);
+      const sameContext = snapshot.mode === "SESSION_READY" && snapshot.localLoginAvailable === result.data.localLoginAvailable && csrf === result.data.csrf.token && sameMeContext(snapshot.meState, meState);
       if (sameContext) return;
       if (snapshot.meState !== null) advance();
       csrf = result.data.csrf.token;
@@ -407,7 +439,7 @@ export function createSessionCoordinator(fetcher: Fetcher = fetch) {
     },
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     getSnapshot: () => snapshot,
-    initialize, login, logout, retry, revalidate, dispose,
+    initialize, login, logout, retry, revalidate, dispose,chooseTenant,
     setReturnPath(path: string) { returnPath = safeReturnPath(path); },
     getReturnPath: () => returnPath
   };

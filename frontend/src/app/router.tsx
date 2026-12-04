@@ -1,6 +1,12 @@
-import type { ChangeEvent, ReactNode, RefObject } from "react";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Link, createBrowserRouter, createMemoryRouter, useLocation, useNavigate, useParams } from "react-router-dom";
+import {postingHistory,type PostedAdjustment,preparationBasis} from "../lib/api/adjustment-journal";
+import {readReview} from "../lib/api/closing-review";
+import {loadExportPacksShellState} from "../lib/api/exports";
+import {mayLeaveWorkspace} from "./dossier-view-preferences";
+import {usePortfolioDetails,PortfolioCells} from "./closing-portfolio";
+import type { ReactNode } from "react";
+import {createPortal} from "react-dom";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Link, createBrowserRouter, createMemoryRouter, useLocation, useNavigate, useParams, useBlocker } from "react-router-dom";
 import { qualificationWindow } from "../lib/api/qualification-window";
 import { AppShell } from "../components/workbench/app-shell";
 import { Button } from "../components/ui/button";
@@ -13,8 +19,20 @@ import {
   BalanceImportHistoryPanel,
   type BalanceImportHistoryPanelState
 } from "./balance-import-history-panel";
+import { AdjustmentJournalPanel } from "./adjustment-journal-panel";
+import { ManualMappingWorkspace,signedAccountBalance } from "./manual-mapping-workspace";
+import { ImportPreviewPanel } from "./import-preview-panel";
+import type { BalancePreview } from "../lib/api/import-balance";
 import { ExportAuditPackPanel } from "./export-audit-pack-panel";
 import { MinimalAnnexPanel } from "./minimal-annex-panel";
+import { getReadableDocumentId } from "./workpapers-panel/model";
+import { StatementSourcePanel, formatFinancialAmount, type SourceNavigation } from "./statement-source-panel";
+import { useWorkspacePreferences } from "./dossier-view-preferences";
+import { ClosingReviewConclusion } from "./closing-review-conclusion";
+import { ClosingFolderSuccessorPanel, PriorMappingPanel } from "./closing-folder-successor-panel";
+import { ClosingActivityPanel } from "./closing-activity-panel";
+import { ClosingRevisionPanel } from "./closing-revision-panel";
+import { ClosingReviewQueue, ReviewMappingFlags } from "./closing-review-queue";
 import { WorkpapersPanel } from "./workpapers-panel";
 import {
   loadClosingFolderShellState,
@@ -51,6 +69,9 @@ import {
   type BalanceImportValidationError
 } from "../lib/api/import-balance";
 import {
+  applyMappingBatch,
+  type BatchMappingCommand,
+  type BatchMappingOutcome,
   deleteManualMapping,
   loadManualMappingShellState,
   upsertManualMapping,
@@ -64,7 +85,6 @@ import type {
 } from "../lib/api/me";
 import { createSessionCoordinator, safeReturnPath } from "../lib/api/session";
 import { formatLocalDate } from "../lib/format/date";
-import { formatOptionalText } from "../lib/format/text";
 
 type EntrypointListState =
   | { kind: "list_loading"; activeTenant: ActiveTenant }
@@ -99,6 +119,8 @@ type ImportBalanceState =
   | { kind: "auth_required" }
   | { kind: "forbidden" }
   | { kind: "not_found" }
+  | { kind: "unconfirmed"; historyAvailable: boolean }
+  | { kind: "preview_conflict" }
   | { kind: "conflict_archived" }
   | { kind: "server_error" }
   | { kind: "network_error" }
@@ -162,8 +184,7 @@ type ClosingRouteState =
       minimalAnnexRefreshRequestId: number;
       importState: ImportBalanceState;
       balanceImportHistoryState: BalanceImportHistoryPanelState;
-      selectedImportFile: File | null;
-    };
+        };
 
 type ClosingReadyState = Extract<ClosingRouteState, { kind: "closing_ready" }>;
 
@@ -215,6 +236,7 @@ type WorkbenchPanelId =
   | "overview"
   | "import"
   | "mapping"
+  | "journal"
   | "controls"
   | "previews"
   | "evidence"
@@ -232,7 +254,7 @@ const workbenchPanels: WorkbenchPanelDefinition[] = [
   {
     href: "#vue-closing",
     id: "overview",
-    label: "Vue d'ensemble",
+    label: "Synthèse",
     panelId: "workbench-panel-overview",
     tabId: "workbench-tab-overview"
   },
@@ -250,24 +272,25 @@ const workbenchPanels: WorkbenchPanelDefinition[] = [
     panelId: "workbench-panel-mapping",
     tabId: "workbench-tab-mapping"
   },
+  { href: "#bouclement", id: "journal", label: "Bouclement", panelId: "workbench-panel-journal", tabId: "workbench-tab-journal" },
   {
     href: "#controls",
     id: "controls",
-    label: "Controles",
+    label: "Revue",
     panelId: "workbench-panel-controls",
     tabId: "workbench-tab-controls"
   },
   {
     href: "#previews",
     id: "previews",
-    label: "Previsualisations",
+    label: "États",
     panelId: "workbench-panel-previews",
     tabId: "workbench-tab-previews"
   },
   {
     href: "#evidence",
     id: "evidence",
-    label: "Preuves",
+    label: "Justifications",
     panelId: "workbench-panel-evidence",
     tabId: "workbench-tab-evidence"
   },
@@ -288,6 +311,8 @@ function getWorkbenchPanelById(panelId: WorkbenchPanelId) {
 }
 
 function getWorkbenchPanelByHref(href: string) {
+  if (href === "#justifications-preuves-current") return getWorkbenchPanelById("evidence");
+  if (href === "#manual-mapping-table-title") return getWorkbenchPanelById("mapping");
   return (
     workbenchPanels.find((panel) => panel.href === href) ??
     workbenchPanels[0]!
@@ -301,20 +326,6 @@ const localDateTimeFormatter = new Intl.DateTimeFormat("fr-CH", {
   hour: "2-digit",
   minute: "2-digit"
 });
-
-function formatFinancialAmount(value: string) {
-  const amount = Number(value);
-
-  if (!Number.isFinite(amount)) {
-    return value;
-  }
-
-  const sign = amount < 0 ? "-" : "";
-  const [integerPart = "0", fractionPart = "00"] = Math.abs(amount).toFixed(2).split(".");
-  const groupedInteger = integerPart.replace(/\B(?=(\d{3})+(?!\d))/g, " ");
-
-  return `CHF ${sign}${groupedInteger}.${fractionPart}`;
-}
 
 function formatDecimalShare(value: string) {
   const ratio = Number(value);
@@ -350,6 +361,7 @@ function ClosingFoldersEntrypointRoute({ meState, sessionActions }: {
   meState: ReadyMeState;
   sessionActions: ReactNode;
 }) {
+  const preferences=useWorkspacePreferences(meState.activeTenant,meState.workspaceCapabilities?.includes("WORKSPACE_PREFERENCES")===true);
   const [state, setState] = useState<EntrypointRouteState>({ kind: "loading" });
 
   useEffect(() => {
@@ -415,18 +427,9 @@ function ClosingFoldersEntrypointRoute({ meState, sessionActions }: {
 
   return (
     <AppShell
-      actionZone={
-        <div className="grid gap-3">
-          <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
-            <div>
-              <p className="font-medium text-foreground">Action recommandee</p>
-              <p className="text-muted-foreground">Ouvrir un dossier pour poursuivre la revue.</p>
-            </div>
-            <p className="text-muted-foreground">Consultation des dossiers disponibles.</p>
-          </div>
-          {sessionActions}
-        </div>
-      }
+      densityPreference={preferences.stored ? {comfortable:preferences.stored.density==="comfort",message:preferences.message,
+        onChange:on=>preferences.update({density:on?"comfort":"compact"})}:undefined}
+      actionZone={sessionActions}
       breadcrumb={[{ label: "Dossiers de closing" }]}
       description="Selectionnez un dossier de closing pour consulter son etat de preparation."
       eyebrow="Portefeuille dossiers"
@@ -439,9 +442,11 @@ function ClosingFoldersEntrypointRoute({ meState, sessionActions }: {
           <div className="grid gap-6">
             <div className="grid gap-2">
               <p className="label-eyebrow">Dossiers de closing</p>
-              <h3 className="text-xl font-semibold text-foreground">Portefeuille de closing</h3>
+              <h2 className="text-xl font-semibold text-foreground">Portefeuille de closing</h2>
             </div>
-            <ClosingFoldersSlot state={state} />
+            {state.kind==="list_ready" && preferences.stored && state.closingFolders.some(f=>f.id===preferences.stored?.lastFolder) &&
+              <Link to={"/closing-folders/"+preferences.stored.lastFolder}>Dernier dossier consulté · {state.closingFolders.find(f=>f.id===preferences.stored?.lastFolder)?.name}</Link>}
+            <ClosingFoldersSlot profile={meState} state={state} enhanced={meState.workspaceCapabilities?.includes("CLOSING_PORTFOLIO")===true} />
           </div>
         </section>
       ) : (
@@ -465,14 +470,45 @@ function ClosingFolderRoute({ meState, sessionActions }: {
   sessionActions: ReactNode;
 }) {
   const { closingFolderId = "" } = useParams();
+  const preferences=useWorkspacePreferences(meState.activeTenant,meState.workspaceCapabilities?.includes("WORKSPACE_PREFERENCES")===true);
   const [state, setState] = useState<ClosingRouteState>({ kind: "loading" });
-  const [activePanel, setActivePanel] = useState<WorkbenchPanelId>("overview");
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const activePanel = getWorkbenchPanelByHref(location.hash).id;
+  function setActivePanel(panelId: WorkbenchPanelId) {
+    if (state.kind==="closing_ready" && (panelId!=="overview" || preferences.stored?.lastFolder!==closingFolderId))
+      preferences.update({lastFolder:closingFolderId,lastStep:panelId});
+    void navigate({ pathname: location.pathname, hash: getWorkbenchPanelById(panelId).href });
+  }
+
+  const folderReady=state.kind==="closing_ready";
+  useEffect(()=>{if(folderReady && preferences.stored && preferences.stored.lastFolder!==closingFolderId)
+    preferences.update({lastFolder:closingFolderId,lastStep:activePanel});},[folderReady,preferences.stored,preferences.update,closingFolderId,activePanel]);
+  const [statement,setStatement] = useState<"balance"|"income"|"annex">("balance");
+  useEffect(()=>{setStatement("balance");},[closingFolderId]);
+  const [assistanceAccount,setAssistanceAccount] = useState<string|null>(null);
+  // Reparent the portal container without remounting a running mission or its decision.
+  const [assistanceContainer] = useState(() => document.createElement("div"));
+  const [globalAssistance, setGlobalAssistance] = useState<HTMLDivElement|null>(null);
+  const [accountAssistance, setAccountAssistance] = useState<HTMLDivElement|null>(null);
+  useLayoutEffect(() => {
+    (accountAssistance ?? globalAssistance)?.appendChild(assistanceContainer);
+    return () => assistanceContainer.remove();
+  }, [accountAssistance, globalAssistance, assistanceContainer]);
+  const assistance = useRef<HTMLDetailsElement>(null);
+  const assistanceTrigger = useRef<HTMLElement|null>(null);
+  function showAssistance(code:string) {
+    setAssistanceAccount(code);
+    assistanceTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    if (assistance.current) { assistance.current.open=true; assistance.current.querySelector("summary")?.focus(); }
+  }
+  // Every reader of the shared workpapers view participates in the same request order.
+  const workspaceReads = useRef(0);
   const importRequestIdRef = useRef(0);
+  const historyRequestId = useRef(0);
 
   useEffect(() => {
     let cancelled = false;
-    setActivePanel("overview");
 
     async function loadShellState() {
       setState({ kind: "loading" });
@@ -519,9 +555,9 @@ function ClosingFolderRoute({ meState, sessionActions }: {
             minimalAnnexRefreshRequestId: 0,
             importState: { kind: "idle" },
             balanceImportHistoryState: { kind: "loading" },
-            selectedImportFile: null
           });
 
+          const papersRequest = ++workspaceReads.current;
           const [
             controlsState,
             manualMappingState,
@@ -572,7 +608,7 @@ function ClosingFolderRoute({ meState, sessionActions }: {
               controlsState,
               financialSummaryState,
               financialStatementsStructuredState,
-              workpapersState,
+              workpapersState: papersRequest === workspaceReads.current ? workpapersState : currentState.workpapersState,
               balanceImportHistoryState,
               manualMappingState,
               manualMappingSelectedTargets:
@@ -593,22 +629,27 @@ function ClosingFolderRoute({ meState, sessionActions }: {
     };
   }, [closingFolderId, meState]);
 
-  async function handleImportBalance() {
+  useEffect(() => () => { importRequestIdRef.current++; historyRequestId.current++; }, [closingFolderId, meState]);
+
+  async function inspectImportVersion(version: number) {
+    if (state.kind !== "closing_ready" || !("versions" in state.balanceImportHistoryState)) return;
+    const versions = state.balanceImportHistoryState.versions;
+    if (!versions.some(v => v.version === version)) return;
+    const id = ++historyRequestId.current;
+    const diff = await loadBalanceImportDiffPreviousShellState(closingFolderId, version, state.activeTenant);
+    if (id !== historyRequestId.current) return;
+    setState(current => current.kind === "closing_ready" && current.closingFolder.id === closingFolderId &&
+      "versions" in current.balanceImportHistoryState && current.balanceImportHistoryState.versions === versions ?
+      { ...current, balanceImportHistoryState: combineBalanceImportHistoryState(versions, version, diff) } : current);
+  }
+
+  async function handleImportBalance(file: File, preview: BalancePreview) {
     if (state.kind !== "closing_ready") {
       return;
     }
 
-    const { activeTenant, closingFolder, selectedImportFile } = state;
-    const importBlocked =
-      closingFolder.status === "ARCHIVED" || state.importState.kind === "conflict_archived";
-
-    if (
-      selectedImportFile === null ||
-      !hasCsvFileExtension(selectedImportFile.name) ||
-      importBlocked
-    ) {
-      return;
-    }
+    const { activeTenant, closingFolder } = state;
+    if (closingFolder.status === "ARCHIVED" || state.importState.kind === "uploading" || preview.closingFolderId !== closingFolder.id) return;
 
     const requestId = importRequestIdRef.current + 1;
     importRequestIdRef.current = requestId;
@@ -624,23 +665,20 @@ function ClosingFolderRoute({ meState, sessionActions }: {
       };
     });
 
-    const importState = await uploadBalanceImport(closingFolderId, activeTenant, selectedImportFile);
+    const importState = await uploadBalanceImport(closingFolderId, activeTenant, file, fetch, preview);
 
+    if (requestId !== importRequestIdRef.current) return;
+    const incoherentReceipt = importState.kind === "created" && !isBalanceImportCoherent(importState.balanceImport, closingFolderId, closingFolder);
+    if (incoherentReceipt || ["server_error", "network_error", "timeout", "invalid_payload"].includes(importState.kind)) {
+      const history = await loadInitialBalanceImportHistoryState(closingFolderId, activeTenant);
+      if (requestId !== importRequestIdRef.current) return;
+      setState(current => current.kind === "closing_ready" && current.closingFolder.id === closingFolderId ? {
+        ...current, balanceImportHistoryState: history,
+        importState: {kind: "unconfirmed", historyAvailable: history.kind === "empty" || "versions" in history}
+      } : current);
+      return;
+    }
     if (importState.kind === "created") {
-      if (!isBalanceImportCoherent(importState.balanceImport, closingFolderId, closingFolder)) {
-        setState((currentState) => {
-          if (currentState.kind !== "closing_ready") {
-            return currentState;
-          }
-
-          return {
-            ...currentState,
-            importState: { kind: "invalid_payload" }
-          };
-        });
-        return;
-      }
-
       const successState = {
         kind: "success" as const,
         requestId,
@@ -648,10 +686,6 @@ function ClosingFolderRoute({ meState, sessionActions }: {
         rowCount: importState.balanceImport.rowCount,
         refreshWarnings: {}
       };
-
-      if (fileInputRef.current !== null) {
-        fileInputRef.current.value = "";
-      }
 
       setState((currentState) => {
         if (currentState.kind !== "closing_ready") {
@@ -661,7 +695,6 @@ function ClosingFolderRoute({ meState, sessionActions }: {
         return {
           ...currentState,
           importState: successState,
-          selectedImportFile: null
         };
       });
 
@@ -686,25 +719,6 @@ function ClosingFolderRoute({ meState, sessionActions }: {
     });
   }
 
-  function handleImportFileSelection(event: ChangeEvent<HTMLInputElement>) {
-    const nextSelectedFile = getSingleSelectedFile(event.currentTarget.files);
-
-    setState((currentState) => {
-      if (currentState.kind !== "closing_ready") {
-        return currentState;
-      }
-
-      return {
-        ...currentState,
-        selectedImportFile: nextSelectedFile,
-        importState:
-          currentState.importState.kind === "conflict_archived"
-            ? currentState.importState
-            : { kind: "idle" }
-      };
-    });
-  }
-
   function handleManualMappingTargetChange(accountCode: string, targetCode: string) {
     setState((currentState) => {
       if (currentState.kind !== "closing_ready") {
@@ -721,6 +735,20 @@ function ClosingFolderRoute({ meState, sessionActions }: {
     });
   }
 
+  const [unconfirmedMapping,setUnconfirmedMapping]=useState<string|null>(null);
+  async function reconcileMapping(){
+    if(!unconfirmedMapping || state.kind!=="closing_ready")return;
+    const {activeTenant,closingFolder}=state;
+    const fresh=await loadManualMappingShellState(closingFolderId,closingFolder,activeTenant);
+    if (fresh.kind === "ready") {
+      await refreshManualMappingCoreSurfaces(activeTenant, closingFolder, "put_success",
+        { refreshSuggestions: true, preserveStatus: true, confirmedMapping: fresh });
+      setUnconfirmedMapping(null);
+    }
+    setState(current=>current.kind==="closing_ready" && current.activeTenant.tenantId===activeTenant.tenantId && current.closingFolder.id===closingFolder.id
+      ? {...current,manualMappingState:fresh,manualMappingMutationState:fresh.kind==="ready"?{kind:"idle"}:current.manualMappingMutationState,
+        manualMappingRefreshPending:fresh.kind!=="ready",manualMappingSelectedTargets:fresh.kind==="ready"?{...createManualMappingSelectedTargets(fresh.projection),[unconfirmedMapping]:current.manualMappingSelectedTargets[unconfirmedMapping]}:current.manualMappingSelectedTargets}:current);
+  }
   async function handleSaveManualMapping(accountCode: string) {
     if (state.kind !== "closing_ready" || state.manualMappingState.kind !== "ready") {
       return;
@@ -765,6 +793,7 @@ function ClosingFolderRoute({ meState, sessionActions }: {
         result.mapping.accountCode !== accountCode ||
         result.mapping.targetCode !== selectedTargetCode
       ) {
+        setUnconfirmedMapping(accountCode);
         setState((currentState) => {
           if (currentState.kind !== "closing_ready") {
             return currentState;
@@ -773,7 +802,7 @@ function ClosingFolderRoute({ meState, sessionActions }: {
           return {
             ...currentState,
             manualMappingMutationState: { kind: "invalid_payload" },
-            manualMappingRefreshPending: false
+            manualMappingRefreshPending: true
           };
         });
         return;
@@ -802,6 +831,8 @@ function ClosingFolderRoute({ meState, sessionActions }: {
       return;
     }
 
+    const uncertain=["server_error","network_error","timeout","unexpected","invalid_payload"].includes(result.kind);
+    if(uncertain)setUnconfirmedMapping(accountCode);
     setState((currentState) => {
       if (currentState.kind !== "closing_ready") {
         return currentState;
@@ -810,7 +841,7 @@ function ClosingFolderRoute({ meState, sessionActions }: {
       return {
         ...currentState,
         manualMappingMutationState: mapManualMappingMutationResult(result),
-        manualMappingRefreshPending: false
+        manualMappingRefreshPending: uncertain
       };
     });
   }
@@ -865,6 +896,8 @@ function ClosingFolderRoute({ meState, sessionActions }: {
       return;
     }
 
+    const uncertain=["server_error","network_error","timeout","unexpected","invalid_payload"].includes(result.kind);
+    if(uncertain)setUnconfirmedMapping(accountCode);
     setState((currentState) => {
       if (currentState.kind !== "closing_ready") {
         return currentState;
@@ -873,9 +906,20 @@ function ClosingFolderRoute({ meState, sessionActions }: {
       return {
         ...currentState,
         manualMappingMutationState: mapManualMappingMutationResult(result),
-        manualMappingRefreshPending: false
+        manualMappingRefreshPending: uncertain
       };
     });
+  }
+
+  async function refreshAfterPosting() {
+    if (state.kind !== "closing_ready") return;
+    const tenant=state.activeTenant, folder=state.closingFolder;
+    const papersRequest = ++workspaceReads.current;
+    const [summary,statements,papers]=await Promise.all([loadFinancialSummaryShellState(folder.id,folder,tenant),
+      loadFinancialStatementsStructuredShellState(folder.id,folder,tenant),loadWorkpapersShellState(folder.id,folder,tenant)]);
+    setState(current=>current.kind==="closing_ready" && current.closingFolder.id===folder.id && current.activeTenant.tenantId===tenant.tenantId ?
+      {...current,financialSummaryState:summary,financialStatementsStructuredState:statements,workpapersState:papersRequest === workspaceReads.current ? papers : current.workpapersState,
+        workpapersPanelRefreshKey:current.workpapersPanelRefreshKey+1,minimalAnnexRefreshRequestId:current.minimalAnnexRefreshRequestId+1}:current);
   }
 
   async function refreshAfterImportSuccess(
@@ -885,11 +929,18 @@ function ClosingFolderRoute({ meState, sessionActions }: {
     importedVersion: number
   ) {
     const refreshedClosingFolderState = await loadClosingFolderShellState(closingFolderId, activeTenant);
+    if (refreshedClosingFolderState.kind === "auth_required" || refreshedClosingFolderState.kind === "forbidden" || refreshedClosingFolderState.kind === "not_found" || refreshedClosingFolderState.kind === "tenant_mismatch") {
+      const kind = refreshedClosingFolderState.kind;
+      setState(current => current.kind === "closing_ready" && current.activeTenant.tenantId === activeTenant.tenantId && current.closingFolder.id === closingFolderId
+        ? { kind: ("closing_" + kind) as "closing_auth_required" | "closing_forbidden" | "closing_not_found" | "closing_tenant_mismatch", activeTenant } : current);
+      return;
+    }
     const nextClosingFolder =
       refreshedClosingFolderState.kind === "ready"
         ? refreshedClosingFolderState.closingFolder
         : closingFolder;
 
+    const papersRequest = ++workspaceReads.current;
     const [
       refreshedControlsState,
       refreshedManualMappingState,
@@ -938,36 +989,18 @@ function ClosingFolderRoute({ meState, sessionActions }: {
           refreshedClosingFolderState.kind === "ready"
             ? refreshedClosingFolderState.closingFolder
             : currentState.closingFolder,
-        controlsState:
-          refreshedControlsState.kind === "ready"
-            ? refreshedControlsState
-            : currentState.controlsState,
-        financialSummaryState:
-          refreshedFinancialSummaryState.kind === "ready"
-            ? refreshedFinancialSummaryState
-            : currentState.financialSummaryState,
-        financialStatementsStructuredState:
-          refreshedFinancialStatementsStructuredState.kind === "ready"
-            ? refreshedFinancialStatementsStructuredState
-            : currentState.financialStatementsStructuredState,
-        workpapersState:
-          refreshedWorkpapersState.kind === "ready"
-            ? refreshedWorkpapersState
-            : currentState.workpapersState,
+        controlsState: refreshedControlsState,
+        financialSummaryState: refreshedFinancialSummaryState,
+        financialStatementsStructuredState: refreshedFinancialStatementsStructuredState,
+        workpapersState: papersRequest === workspaceReads.current ? refreshedWorkpapersState : currentState.workpapersState,
         balanceImportHistoryState: refreshedBalanceImportHistoryResult.state,
-        manualMappingState:
-          refreshedManualMappingState.kind === "ready"
-            ? refreshedManualMappingState
-            : currentState.manualMappingState,
+        manualMappingState: refreshedManualMappingState,
         manualMappingSelectedTargets:
           refreshedManualMappingState.kind === "ready"
             ? createManualMappingSelectedTargets(refreshedManualMappingState.projection)
             : currentState.manualMappingSelectedTargets,
         importState: nextImportState,
-        workpapersPanelRefreshKey:
-          refreshedWorkpapersState.kind === "ready"
-            ? currentState.workpapersPanelRefreshKey + 1
-            : currentState.workpapersPanelRefreshKey,
+        workpapersPanelRefreshKey: currentState.workpapersPanelRefreshKey + 1,
         mappingSuggestionsRefreshRequestId: currentState.mappingSuggestionsRefreshRequestId + 1,
         mappingSuggestionsRefreshOwner: "import"
       };
@@ -978,8 +1011,9 @@ function ClosingFolderRoute({ meState, sessionActions }: {
     activeTenant: ActiveTenant,
     closingFolder: ClosingFolderSummary,
     successKind: Extract<ManualMappingMutationState, { kind: "put_success" | "delete_success" }>["kind"],
-    options: { refreshSuggestions: boolean }
+    options: { refreshSuggestions: boolean; preserveStatus?: boolean; confirmedMapping?: Awaited<ReturnType<typeof loadManualMappingShellState>> }
   ): Promise<ManualMappingRefreshWarnings> {
+    const papersRequest = ++workspaceReads.current;
     const [
       refreshedManualMappingState,
       refreshedControlsState,
@@ -987,7 +1021,7 @@ function ClosingFolderRoute({ meState, sessionActions }: {
       refreshedFinancialStatementsStructuredState,
       refreshedWorkpapersState
     ] = await Promise.all([
-      loadManualMappingShellState(closingFolderId, closingFolder, activeTenant),
+      options.confirmedMapping ?? loadManualMappingShellState(closingFolderId, closingFolder, activeTenant),
       loadControlsShellState(closingFolderId, closingFolder, activeTenant),
       loadFinancialSummaryShellState(closingFolderId, closingFolder, activeTenant),
       loadFinancialStatementsStructuredShellState(closingFolderId, closingFolder, activeTenant),
@@ -1002,45 +1036,27 @@ function ClosingFolderRoute({ meState, sessionActions }: {
     };
 
     setState((currentState) => {
-      if (currentState.kind !== "closing_ready") {
+      if (currentState.kind !== "closing_ready" || currentState.closingFolder.id !== closingFolder.id || currentState.activeTenant.tenantId !== activeTenant.tenantId) {
         return currentState;
       }
 
       return {
         ...currentState,
-        controlsState:
-          refreshedControlsState.kind === "ready"
-            ? refreshedControlsState
-            : currentState.controlsState,
-        financialSummaryState:
-          refreshedFinancialSummaryState.kind === "ready"
-            ? refreshedFinancialSummaryState
-            : currentState.financialSummaryState,
-        financialStatementsStructuredState:
-          refreshedFinancialStatementsStructuredState.kind === "ready"
-            ? refreshedFinancialStatementsStructuredState
-            : currentState.financialStatementsStructuredState,
-        workpapersState:
-          refreshedWorkpapersState.kind === "ready"
-            ? refreshedWorkpapersState
-            : currentState.workpapersState,
-        manualMappingState:
-          refreshedManualMappingState.kind === "ready"
-            ? refreshedManualMappingState
-            : currentState.manualMappingState,
+        controlsState: refreshedControlsState,
+        financialSummaryState: refreshedFinancialSummaryState,
+        financialStatementsStructuredState: refreshedFinancialStatementsStructuredState,
+        workpapersState: papersRequest === workspaceReads.current ? refreshedWorkpapersState : currentState.workpapersState,
+        manualMappingState: refreshedManualMappingState,
         manualMappingSelectedTargets:
           refreshedManualMappingState.kind === "ready"
             ? createManualMappingSelectedTargets(refreshedManualMappingState.projection)
             : currentState.manualMappingSelectedTargets,
-        manualMappingMutationState: {
+        manualMappingMutationState: options.preserveStatus ? currentState.manualMappingMutationState : {
           kind: successKind,
           refreshWarnings
         },
         manualMappingRefreshPending: false,
-        workpapersPanelRefreshKey:
-          refreshedWorkpapersState.kind === "ready"
-            ? currentState.workpapersPanelRefreshKey + 1
-            : currentState.workpapersPanelRefreshKey,
+        workpapersPanelRefreshKey: currentState.workpapersPanelRefreshKey + 1,
         mappingSuggestionsRefreshRequestId: options.refreshSuggestions
           ? currentState.mappingSuggestionsRefreshRequestId + 1
           : currentState.mappingSuggestionsRefreshRequestId,
@@ -1126,28 +1142,99 @@ function ClosingFolderRoute({ meState, sessionActions }: {
           tenantSlug: state.activeTenant.tenantSlug
         }
       : undefined;
+  const applyCurrentBatch = async (command:BatchMappingCommand):Promise<BatchMappingOutcome> => {
+                  if (state.kind!=="closing_ready" || !canWriteManualMapping(state)) return {kind:"refused"};
+                  setState(current => current.kind === "closing_ready" ? {...current,manualMappingRefreshPending:true} : current);
+                  const outcome = await applyMappingBatch(closingFolderId,state.activeTenant,command);
+                  await refreshManualMappingCoreSurfaces(state.activeTenant,state.closingFolder,"put_success",{refreshSuggestions:true,preserveStatus:true});
+                  return outcome;
+                };
+  const foldersHistory = state.kind==="closing_ready" ? state.balanceImportHistoryState : null;
+  const units = new Map(foldersHistory && "versions" in foldersHistory ? foldersHistory.versions.map(v=>[v.version,v.currency]) : []);
+  const currentUnit = state.kind==="closing_ready" && state.manualMappingState.kind==="ready" ? units.get(state.manualMappingState.projection.latestImportVersion??0)??null : null;
+  const [accountPostings,setAccountPostings]=useState<PostedAdjustment[]|null>(null);
+  const postingsTenant=state.kind==="closing_ready" && meState.workspaceCapabilities?.includes("JOURNAL_POSTINGS") && (activePanel==="previews" || activePanel==="mapping")?state.activeTenant:undefined;
+  const currentMapping=state.kind==="closing_ready" && state.manualMappingState.kind==="ready"?state.manualMappingState.projection:null;
+  useEffect(()=>{
+    let current=true;setAccountPostings(null);
+    if(postingsTenant && currentMapping?.latestImportVersion)void postingHistory(postingsTenant,closingFolderId).then(result=>{if(current && result.ok)setAccountPostings(result.value);});
+    return ()=>{current=false;};
+  },[postingsTenant,closingFolderId,currentMapping,activePanel]);
+  const summaryVersion = state.kind === "closing_ready" && state.financialSummaryState.kind === "ready"
+    ? state.financialSummaryState.summary.latestImportVersion : null;
+  const summaryCurrency = summaryVersion == null ? null : units.get(summaryVersion) ?? null;
+  const sameMappingVersion = summaryVersion != null && currentMapping?.latestImportVersion === summaryVersion;
+  const lastStep=preferences.stored?.lastFolder===closingFolderId?preferences.stored.lastStep:undefined;
+  const resumable = state.kind==="closing_ready" && lastStep && lastStep!=="overview" && (
+    lastStep==="journal" ? !!meState.workspaceCapabilities?.includes("JOURNAL_DRAFTS") && !!currentMapping?.latestImportVersion :
+    lastStep==="mapping" ? !!currentMapping?.latestImportVersion :
+    lastStep==="evidence" ? state.workpapersState.kind==="ready" && state.workpapersState.workpapers.items.length>0 :
+    lastStep==="previews" ? state.financialSummaryState.kind==="ready" && state.financialSummaryState.summary.statementState!=="NO_DATA" :
+    lastStep==="import" ? state.closingFolder.status!=="ARCHIVED" || units.size>0 :
+    lastStep==="export" ? state.controlsState.kind==="ready" && (state.controlsState.controls.readiness==="READY" || state.closingFolder.status==="ARCHIVED") :
+    lastStep==="controls" ? state.controlsState.kind==="ready" : true);
+  const [packCount, setPackCount] = useState<number|null>(null);
+  const [confirmedSteps,setConfirmedSteps]=useState<Record<string,{stateLabel:string;detail:string}>>({});
+  const stepTenant=state.kind==="closing_ready"?state.activeTenant:undefined;
+  const reviewFolder = state.kind==="closing_ready" ? state.closingFolder : null;
+  const reviewSource = useRef<{tenant:ActiveTenant; folder:string}|null>(null);
+  const returnedFromReviewSource = activePanel==="controls" && reviewSource.current?.tenant===stepTenant && reviewSource.current?.folder===closingFolderId;
+  const visitingReviewSource = location.state?.folder===closingFolderId && location.state?.fromReview===true;
+  useEffect(()=>{
+    if (!stepTenant || !reviewFolder) { reviewSource.current=null; return; }
+    if (activePanel!=="controls") {
+      if (visitingReviewSource) reviewSource.current = {tenant:stepTenant,folder:closingFolderId};
+      return;
+    }
+    if (reviewSource.current?.tenant!==stepTenant || reviewSource.current?.folder!==closingFolderId) return;
+    let current = true;
+    const papersRequest = ++workspaceReads.current;
+    setState(old=>old.kind==="closing_ready" && old.closingFolder.id===closingFolderId && old.activeTenant===stepTenant
+      ? {...old,workpapersState:{kind:"loading"},controlsState:{kind:"loading"}} : old);
+    void Promise.all([loadWorkpapersShellState(closingFolderId,reviewFolder,stepTenant),loadControlsShellState(closingFolderId,reviewFolder,stepTenant)]).then(([papers,controls])=>{
+      if (!current) return;
+      reviewSource.current=null;
+      setState(old=>old.kind==="closing_ready" && old.closingFolder.id===closingFolderId && old.activeTenant===stepTenant
+        ? {...old,workpapersState:papersRequest === workspaceReads.current ? papers : old.workpapersState,controlsState:controls,workpapersPanelRefreshKey:old.workpapersPanelRefreshKey+1} : old);
+    });
+    return ()=>{current=false;};
+  },[activePanel,visitingReviewSource,stepTenant,reviewFolder,closingFolderId]);
+  const canReadPreparation = !!meState.workspaceCapabilities?.includes("JOURNAL_POSTINGS");
+  const canReadReview = !!meState.workspaceCapabilities?.includes("CLOSING_REVIEW");
+  const stepRevision = state.kind === "closing_ready" ? state.minimalAnnexRefreshRequestId + state.workpapersPanelRefreshKey : 0;
+  const [reviewRevision, setReviewRevision] = useState(0);
+  const refreshStepReview = useCallback(() => setReviewRevision(n => n + 1), []);
+  const [reviewBlockers, setReviewBlockers] = useState<string[]>([]);
+  useEffect(()=>{
+    setConfirmedSteps({}); setReviewBlockers([]);
+    if (!stepTenant || (!canReadPreparation && !canReadReview)) return;
+    let current=true;
+    void Promise.all([canReadPreparation ? preparationBasis(stepTenant,closingFolderId) : null,canReadReview ? readReview(stepTenant,closingFolderId) : null,loadExportPacksShellState(closingFolderId,stepTenant)]).then(([prep,review,packs])=>{
+      if(!current)return;
+      const steps:Record<string,{stateLabel:string;detail:string}>={};
+      if(prep?.ok){
+        const p=prep.value;
+        steps.Bouclement={stateLabel:p.last?.basisHash===p.basis.hash?"préparé":p.last?"à revoir":"à préparer",detail:p.basis.openDrafts.length+" brouillon(s) à traiter sur la balance v"+p.basis.importVersion};
+      }
+      if (review?.ok) {
+        steps.Revue = {stateLabel: review.value.current ? "revue terminée" : review.value.history.length ? "à revoir" : review.value.blockers.length ? "à traiter" : "à conclure",
+          detail: review.value.blockers.length + " point(s) bloquant la conclusion"};
+        setReviewBlockers(review.value.blockers);
+      }
+      if(packs.kind==="ready")steps.Export={stateLabel:packs.exportPacks.length?"pack disponible":"aucun pack",detail:packs.exportPacks.length+" pack(s) généré(s)"};
+      setConfirmedSteps(steps);
+    });
+    return ()=>{current=false;};
+  },[canReadPreparation,canReadReview,stepTenant,closingFolderId,activePanel,stepRevision,reviewRevision]);
   const cockpitModel = state.kind === "closing_ready" ? createCockpitModel(state) : null;
+  if(cockpitModel)cockpitModel.steps=cockpitModel.steps.map(step=>({...step,...confirmedSteps[step.label],
+    ...(step.label==="Export" && packCount!==null ? {stateLabel:packCount?"pack disponible":"aucun pack",detail:packCount+" pack(s) généré(s)"} : {})}));
 
   return (
     <AppShell
-      actionZone={
-        <div className="grid gap-3">
-          {cockpitModel === null ? (
-            <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
-              <div>
-                <p className="font-medium text-foreground">Action recommandee</p>
-                <p className="text-muted-foreground">chargement du contexte dossier</p>
-              </div>
-              <Button asChild size="sm" variant="outline">
-                <Link to="/">Retour dossiers</Link>
-              </Button>
-            </div>
-          ) : (
-            <ClosingActionZone model={cockpitModel} onPanelChange={setActivePanel} />
-          )}
-          {sessionActions}
-        </div>
-      }
+      densityPreference={preferences.stored ? {comfortable:preferences.stored.density==="comfort",message:preferences.message,
+        onChange:on=>preferences.update({density:on?"comfort":"compact"})}:undefined}
+      actionZone={sessionActions}
       breadcrumb={[
         { label: "Dossiers de closing", href: "/" },
         { label: "Dossier" }
@@ -1158,26 +1245,35 @@ function ClosingFolderRoute({ meState, sessionActions }: {
           : `${formatClosingPeriod(
               cockpitModel.closingFolder.periodStartOn,
               cockpitModel.closingFolder.periodEndOn
-            )}. Revue humaine requise, sans promesse de livrable statutaire.`
+            )} · ${cockpitModel.closingFolder.status === "ARCHIVED" ? "Archivé" : "En préparation"}`
       }
-      eyebrow="Cockpit de closing"
+      eyebrow="Dossier courant"
       sidebarItems={[
         { href: "/", label: "Dossiers" },
-        { href: `/closing-folders/${closingFolderId}`, label: "Dossier" }
+        { href: `/closing-folders/${closingFolderId}`, label: "Synthèse" }
       ]}
       tenant={tenant}
-      title="Dossier de closing"
+      title={cockpitModel?.closingFolder.name ?? "Dossier de closing"}
     >
       {state.kind === "closing_ready" ? (
-        <div className="grid min-w-0 gap-4 overflow-x-hidden">
+        <section aria-label={state.closingFolder.name} className="grid grid-cols-[minmax(0,1fr)] min-w-0 gap-4 overflow-x-hidden">
+            {meState.workspaceCapabilities?.includes("CLOSING_SUCCESSOR") && <ClosingFolderSuccessorPanel key={state.activeTenant.tenantId+closingFolderId} tenant={state.activeTenant} folder={closingFolderId} allowed={hasManualMappingWritableRole(state.effectiveRoles)}/>}
+          {activePanel==="evidence" && location.state?.folder===closingFolderId && location.state?.fromMapping && <button type="button" onClick={()=>void navigate({pathname:location.pathname,hash:"#mapping"},{state:{folder:closingFolderId,mappingAccount:location.state.accountCode}})}>Retour au compte</button>}
+          {location.state?.folder===closingFolderId && location.state.fromReview && activePanel!=="controls" &&
+            <button type="button" className="justify-self-start" onClick={()=>setActivePanel("controls")}>Retour à la revue</button>}
+          {location.state?.folder===closingFolderId && location.state.fromStatements && activePanel!=="previews" &&
+            <button type="button" className="justify-self-start" onClick={()=>setActivePanel("previews")}>Retour aux états</button>}
           <ClosingCockpit
-            activeTenant={state.activeTenant}
             activePanel={activePanel}
             model={cockpitModel ?? createCockpitModel(state)}
             onPanelChange={setActivePanel}
           />
 
           <WorkbenchPanel activePanel={activePanel} panelId="overview">
+            {resumable && lastStep &&
+              <button type="button" onClick={()=>setActivePanel(lastStep)}>Reprendre · {getWorkbenchPanelById(lastStep).label}</button>}
+
+            {activePanel==="overview" && meState.workspaceCapabilities?.includes("CLOSING_ACTIVITY") && <ClosingActivityPanel key={state.activeTenant.tenantId+closingFolderId} tenant={state.activeTenant} folder={closingFolderId}/>}
             <OverviewWorkbenchPanel
               activeTenant={state.activeTenant}
               model={cockpitModel ?? createCockpitModel(state)}
@@ -1186,6 +1282,7 @@ function ClosingFolderRoute({ meState, sessionActions }: {
           </WorkbenchPanel>
 
           <WorkbenchPanel activePanel={activePanel} panelId="import">
+            {activePanel==="import" && <ContextControl panel="import" state={state.controlsState} toMapping={()=>setActivePanel("mapping")}/>}
             <div className="grid gap-6">
               <div className="grid gap-2">
                 <p className="label-eyebrow">Import balance</p>
@@ -1194,43 +1291,56 @@ function ClosingFolderRoute({ meState, sessionActions }: {
                   {formatImportBalanceIntro(state.balanceImportHistoryState)}
                 </p>
               </div>
-              <BalanceImportHistoryPanel
+              <BalanceImportHistoryPanel activity={meState.workspaceCapabilities?.includes("CLOSING_ACTIVITY")?id=><ClosingActivityPanel tenant={state.activeTenant} folder={closingFolderId} object={{kind:"BALANCE_IMPORT",id}}/>:undefined}
                 state={state.balanceImportHistoryState}
+                onSelectVersion={inspectImportVersion}
                 uploadSlot={
-                  <ImportBalanceUploadPanel
-                    canImport={canImportBalance(state)}
-                    closingFolder={state.closingFolder}
-                    fileInputRef={fileInputRef}
-                    importState={state.importState}
-                    selectedImportFile={state.selectedImportFile}
-                    onFileChange={handleImportFileSelection}
-                    onImport={() => {
-                      void handleImportBalance();
-                    }}
-                  />
+                  <div className="grid gap-2">
+                    {state.closingFolder.status !== "ARCHIVED" && hasManualMappingWritableRole(state.effectiveRoles) &&
+                      <ImportPreviewPanel baseCurrency={currentMapping?.latestImportVersion?{version:currentMapping.latestImportVersion,unit:currentUnit}:undefined} reviewLabel={canReadReview ? confirmedSteps.Revue?.stateLabel ?? "indisponible" : undefined} papers={state.workpapersState.kind==="ready"?state.workpapersState.workpapers:undefined} mapping={state.manualMappingState.kind==="ready"?state.manualMappingState.projection:undefined} journal={meState.workspaceCapabilities?.includes("JOURNAL_POSTINGS")} declareCurrency={meState.workspaceCapabilities?.includes("IMPORT_MONETARY_UNIT")} folderId={closingFolderId} tenant={state.activeTenant}
+                        context={state.closingFolder.name + " · " + formatClosingPeriod(state.closingFolder.periodStartOn, state.closingFolder.periodEndOn)}
+                        disabled={state.importState.kind === "uploading" || (state.importState.kind === "unconfirmed" && !state.importState.historyAvailable)} onConfirm={handleImportBalance}/>}
+                    <ImportBalanceStatus closingFolder={state.closingFolder} importState={state.importState}/>
+                  </div>
                 }
               />
             </div>
           </WorkbenchPanel>
 
           <WorkbenchPanel activePanel={activePanel} panelId="mapping">
+            {activePanel==="mapping" && <ContextControl panel="mapping" state={state.controlsState} toMapping={()=>setActivePanel("mapping")}/>}
             <div className="grid gap-6">
               <div className="grid gap-2">
                 <p className="label-eyebrow">Mapping manuel</p>
                 <h3 className="text-xl font-semibold text-foreground">Revue du mapping</h3>
               </div>
-              <ManualMappingSlot
+              {activePanel==="mapping" && meState.workspaceCapabilities?.includes("CLOSING_SUCCESSOR") && <PriorMappingPanel key={state.activeTenant.tenantId+closingFolderId} folder={closingFolderId} tenant={state.activeTenant} writable={canWriteManualMapping(state)} onBatch={applyCurrentBatch}/>}
+              {unconfirmedMapping && <p role="status">Résultat à vérifier pour le compte {unconfirmedMapping}. <button type="button" onClick={()=>void reconcileMapping()}>Relire l’affectation</button></p>}
+              <ManualMappingSlot activityTenant={meState.workspaceCapabilities?.includes("CLOSING_ACTIVITY")?state.activeTenant:undefined} focusRequest={activePanel==="mapping" && location.state?.mappingAccount?location.key:undefined} onWorkpaperQueue={accountCode=>void navigate({pathname:location.pathname,hash:"#evidence"},{state:{folder:closingFolderId,queue:"waiting",accountCode,importVersion:currentMapping?.latestImportVersion}})} postings={accountPostings} currency={currentUnit} requested={location.state?.folder===closingFolderId?location.state.mappingAccount:undefined} papers={state.workpapersState.kind==="ready"?state.workpapersState.workpapers:undefined} onJournal={meState.workspaceCapabilities?.includes("JOURNAL_POSTINGS")?code=>void navigate({pathname:location.pathname,hash:"#bouclement"},{state:{folder:closingFolderId,journalAccount:code}}):undefined} flagTenant={meState.workspaceCapabilities?.includes("MAPPING_REVIEW_FLAGS")?state.activeTenant:undefined}
                 closingFolder={state.closingFolder}
                 effectiveRoles={state.effectiveRoles}
                 manualMappingMutationState={state.manualMappingMutationState}
                 manualMappingRefreshPending={state.manualMappingRefreshPending}
                 selectedTargets={state.manualMappingSelectedTargets}
                 state={state.manualMappingState}
+                assistanceSlot={setAccountAssistance} onSelectAccount={setAssistanceAccount}
+                onAssistance={showAssistance}
+                onWorkpaper={accountCode => void navigate({pathname:location.pathname,hash:"#evidence"}, {
+                  state:{folder:closingFolderId,fromMapping:true, accountCode, importVersion:state.manualMappingState.kind==="ready" ? state.manualMappingState.projection.latestImportVersion : null}
+                })}
+                onBatch={applyCurrentBatch}
                 onDelete={handleDeleteManualMapping}
                 onSave={handleSaveManualMapping}
                 onTargetChange={handleManualMappingTargetChange}
               />
+              <div ref={setGlobalAssistance}/>
+              {createPortal(<details ref={assistance} className="rounded-lg border p-3" onToggle={e=>{
+                if (!e.currentTarget.open && assistanceTrigger.current?.isConnected) {
+                  assistanceTrigger.current.focus(); assistanceTrigger.current=null;
+                }
+              }}><summary>Assistance{assistanceAccount ? " · compte " + assistanceAccount : ""}</summary>
               <AiMappingSuggestionsPanel
+                accountCode={assistanceAccount}
                 activeTenant={state.activeTenant}
                 closingFolderId={state.closingFolder.id}
                 key={`ai-mapping-suggestion-${state.activeTenant.tenantId}-${state.closingFolder.id}`}
@@ -1250,7 +1360,14 @@ function ClosingFolderRoute({ meState, sessionActions }: {
                 onSuggestionsRefreshSettled={handleMappingSuggestionsRefreshSettled}
                 suggestionsRefreshRequestId={state.mappingSuggestionsRefreshRequestId}
               />
+              </details>, assistanceContainer)}
             </div>
+          </WorkbenchPanel>
+
+          <WorkbenchPanel activePanel={activePanel} panelId="journal">
+            {meState.workspaceCapabilities?.includes("JOURNAL_DRAFTS") ? <AdjustmentJournalPanel units={units} activityEnabled={meState.workspaceCapabilities?.includes("CLOSING_ACTIVITY")} currency={currentUnit} requestedPosting={activePanel==="journal" && location.state?.folder===closingFolderId?location.state.journalPosting:undefined} requestedAccount={location.state?.folder===closingFolderId?location.state.journalAccount:undefined} postingEnabled={meState.workspaceCapabilities.includes("JOURNAL_POSTINGS")} onChanged={refreshAfterPosting} key={state.activeTenant.tenantId + "/" + state.closingFolder.id} active={activePanel === "journal"} tenant={state.activeTenant} folder={state.closingFolder}
+              mapping={state.manualMappingState.kind === "ready" ? state.manualMappingState.projection : null}
+              writable={state.closingFolder.status !== "ARCHIVED" && hasManualMappingWritableRole(state.effectiveRoles)}/> : <p>Le journal de bouclement est indisponible dans cet environnement.</p>}
           </WorkbenchPanel>
 
           <WorkbenchPanel activePanel={activePanel} panelId="controls">
@@ -1259,11 +1376,70 @@ function ClosingFolderRoute({ meState, sessionActions }: {
                 <p className="label-eyebrow">Controles</p>
                 <h3 className="text-xl font-semibold text-foreground">Etat de preparation</h3>
               </div>
-              <ControlsSlot state={state.controlsState} />
+              <ControlsSlot state={state.controlsState} onCorrect={panel=>void navigate({pathname:location.pathname,hash:getWorkbenchPanelById(panel).href},{state:{folder:closingFolderId,fromReview:true}})}/>
+              {meState.workspaceCapabilities?.includes("CLOSING_REVIEW") && <ClosingReviewConclusion activityEnabled={meState.workspaceCapabilities?.includes("CLOSING_ACTIVITY")} onChanged={refreshStepReview} key={state.activeTenant.tenantId+closingFolderId}
+                tenant={state.activeTenant} folder={closingFolderId} active={activePanel==="controls"}
+                allowed={state.closingFolder.status!=="ARCHIVED" && !!state.effectiveRoles?.some(r=>["REVIEWER","MANAGER","ADMIN"].includes(r))}/>}
+              {activePanel==="controls" && meState.workspaceCapabilities?.includes("MAPPING_REVIEW_FLAGS") && <ReviewMappingFlags key={state.activeTenant.tenantId+closingFolderId} tenant={state.activeTenant} folder={closingFolderId} onOpen={code=>void navigate({pathname:location.pathname,hash:"#mapping"},{state:{folder:closingFolderId,fromReview:true,mappingAccount:code}})}/>}
+              <ClosingReviewQueue onRetry={()=>void refreshAfterPosting()} state={returnedFromReviewSource?{kind:"loading"}:state.workpapersState} onOpen={(anchor,doc)=>void navigate({pathname:location.pathname,hash:"#evidence"},{
+                state:{folder:closingFolderId,fromReview:true,anchor,doc}
+              })}/>
+            </div>
+          </WorkbenchPanel>
+
+          <WorkbenchPanel activePanel={activePanel} panelId="evidence" unframed>
+            <WorkpapersPanel active={activePanel==="evidence"} queueRequest={activePanel==="evidence" && location.state?.folder===closingFolderId && location.state?.queue==="waiting" && currentMapping?.latestImportVersion===location.state.importVersion?location.key:undefined} currency={currentUnit} activityEnabled={meState.workspaceCapabilities?.includes("CLOSING_ACTIVITY")} libraryEnabled={meState.workspaceCapabilities?.includes("DOCUMENT_LIBRARY")}
+              activeTenant={state.activeTenant}
+              closingFolder={state.closingFolder}
+              closingFolderId={state.closingFolder.id}
+              effectiveRoles={state.effectiveRoles}
+              mapping={state.manualMappingState.kind === "ready" ? state.manualMappingState.projection : null}
+              workspaceReads={workspaceReads}
+              onReloaded={fresh=>setState(current=>current.kind==="closing_ready" && current.closingFolder.id===closingFolderId && current.activeTenant.tenantId===state.activeTenant.tenantId &&
+                (current.workpapersState.kind!=="ready" || ["ready","forbidden","not_found","auth_required"].includes(fresh.kind)) ?
+                {...current,workpapersState:fresh,minimalAnnexRefreshRequestId:current.minimalAnnexRefreshRequestId+1}:current)}
+              requestedAnchor={location.state?.folder===closingFolderId && typeof location.state.anchor==="string" ? location.state.anchor : null}
+              requestedDocument={location.state?.folder===closingFolderId && typeof location.state.doc==="string" ? location.state.doc : null}
+              requestedAccount={location.state?.folder === closingFolderId && typeof location.state.accountCode === "string" &&
+                state.workpapersState.kind === "ready" && location.state.importVersion === state.workpapersState.workpapers.latestImportVersion
+                ? location.state.accountCode : null}
+              initialState={state.workpapersState}
+              key={`${state.activeTenant.tenantId}-${state.closingFolder.id}`} refreshEpoch={state.workpapersPanelRefreshKey}
+            />
+          </WorkbenchPanel>
+
+          <WorkbenchPanel activePanel={activePanel} panelId="export" unframed>
+            <div className="grid gap-6">
+              <ExportAuditPackPanel onCount={setPackCount} activity={meState.workspaceCapabilities?.includes("CLOSING_ACTIVITY")?id=><ClosingActivityPanel tenant={state.activeTenant} folder={closingFolderId} object={{kind:"EXPORT_PACK",id}}/>:undefined}
+                review={canReadReview ? {label: confirmedSteps.Revue?.stateLabel ?? "état indisponible", blockers: reviewBlockers, open: () => navigate({pathname:location.pathname,hash:"#controls"})} : undefined}
+                revisionPanel={meState.workspaceCapabilities?.includes("CLOSING_REVISION") && activePanel==="export" ? packs=>
+                  <ClosingRevisionPanel activityEnabled={meState.workspaceCapabilities?.includes("CLOSING_ACTIVITY")} key={state.activeTenant.tenantId+closingFolderId} tenant={state.activeTenant} folder={closingFolderId}
+                    packs={packs} allowed={!!state.effectiveRoles?.some(r=>r==="MANAGER" || r==="ADMIN")}
+                    onOpened={()=>{void loadClosingFolderShellState(closingFolderId,state.activeTenant).then(next=>{
+                      if(next.kind==="ready")setState(old=>old.kind==="closing_ready" && old.activeTenant.tenantId===state.activeTenant.tenantId &&
+                        old.closingFolder.id===closingFolderId?{...old,closingFolder:next.closingFolder}:old);
+                    });void refreshAfterPosting();}}/> : undefined}
+                requestedPack={activePanel==="export" && location.state?.folder===closingFolderId && typeof location.state.packId==="string" ? location.state.packId : null}
+                activeTenant={state.activeTenant}
+                closingFolderId={state.closingFolder.id}
+                key={`exports-${state.activeTenant.tenantId}-${state.closingFolder.id}`}
+                context={{
+                  journalRevision:state.financialSummaryState.kind==="ready"?state.financialSummaryState.summary.journalRevision:null,
+                  archived:state.closingFolder.status==="ARCHIVED",writable:hasManualMappingWritableRole(state.effectiveRoles),
+                  ready:state.controlsState.kind==="ready" ? state.controlsState.controls.readiness==="READY" : null,
+                  importVersion:state.controlsState.kind==="ready"?state.controlsState.controls.latestImportVersion:null,
+                  taxonomyVersion:state.manualMappingState.kind==="ready"?state.manualMappingState.projection.taxonomyVersion:null,
+                  period:formatClosingPeriod(state.closingFolder.periodStartOn,state.closingFolder.periodEndOn)
+                }}
+                onExportPackCreateSucceeded={handleExportPackCreateSucceeded}
+              />
+
+
             </div>
           </WorkbenchPanel>
 
           <WorkbenchPanel activePanel={activePanel} panelId="previews">
+            {activePanel==="previews" && <ContextControl panel="previews" state={state.controlsState} toMapping={()=>setActivePanel("mapping")}/>}
             <div className="grid min-w-0 gap-6">
               <div className="grid gap-2">
                 <p className="label-eyebrow">Previsualisations financieres</p>
@@ -1275,7 +1451,7 @@ function ClosingFolderRoute({ meState, sessionActions }: {
                   avant usage engageant.
                 </p>
               </div>
-              <div className="grid min-w-0 gap-6 xl:grid-cols-2">
+              <div className="grid min-w-0 gap-6">
                 <section className="grid min-w-0 gap-6">
                   <div className="grid gap-2">
                     <p className="label-eyebrow">Synthese financiere</p>
@@ -1283,7 +1459,9 @@ function ClosingFolderRoute({ meState, sessionActions }: {
                       Previsualisation operationnelle
                     </h4>
                   </div>
-                  <FinancialSummarySlot state={state.financialSummaryState} />
+                  {currentMapping && summaryVersion != null && !sameMappingVersion && <p role="status">Les comptes et la synthèse portent sur des versions de balance différentes. Actualisez le dossier pour examiner les comptes non affectés.</p>}
+                  {currentMapping && currentMapping.summary.unmapped>0 && <details><summary>Comptes non affectés ({currentMapping.summary.unmapped})</summary><p>Balance v{currentMapping.latestImportVersion} · Ces soldes importés restent hors des rubriques affectées.</p><ul>{currentMapping.lines.filter(line=>!currentMapping.mappings.some(m=>m.accountCode===line.accountCode)).map(line=><li key={line.accountCode}><button type="button" onClick={()=>void navigate({pathname:location.pathname,hash:"#mapping"},{state:{folder:closingFolderId,mappingAccount:line.accountCode,fromStatements:true}})}>{line.accountCode} · {line.accountLabel}</button> · {signedAccountBalance(line.debit,line.credit,currentUnit)}</li>)}</ul></details>}
+                  <FinancialSummarySlot currency={summaryCurrency} state={state.financialSummaryState} />
                 </section>
 
                 <section className="grid min-w-0 gap-6">
@@ -1293,43 +1471,42 @@ function ClosingFolderRoute({ meState, sessionActions }: {
                       Previsualisation structuree
                     </h4>
                   </div>
-                  <FinancialStatementsStructuredSlot
-                    state={state.financialStatementsStructuredState}
-                  />
+                  <div className="flex gap-2" role="group" aria-label="État financier">
+                    {([["balance","Bilan"],["income","Résultat"],["annex","Annexe"]] as const).map(([id,label])=>
+                      <Button type="button" key={id} variant="outline" aria-pressed={statement===id} onClick={()=>setStatement(id)}>{label}</Button>)}
+                  </div>
+                  <div hidden={statement==="annex"}><FinancialStatementsStructuredSlot
+                    statement={statement} sources={{mapping:currentMapping,postings:accountPostings,currency:currentUnit,onAccount:code=>void navigate({pathname:location.pathname,hash:"#mapping"},{state:{folder:closingFolderId,fromStatements:true,mappingAccount:code}}),onJournal:meState.workspaceCapabilities?.includes("JOURNAL_POSTINGS")?(code,id)=>void navigate({pathname:location.pathname,hash:"#bouclement"},{state:{folder:closingFolderId,fromStatements:true,journalAccount:code,journalPosting:id}}):undefined,preferencesTenant:meState.workspaceCapabilities?.includes("WORKSPACE_PREFERENCES")?state.activeTenant:undefined,
+                      orderTenant:meState.workspaceCapabilities?.includes("STATEMENT_PRESENTATION_ORDER") && state.closingFolder.status!=="ARCHIVED" && hasManualMappingWritableRole(state.effectiveRoles)?state.activeTenant:undefined,onOrdered:refreshAfterPosting,workpapers:state.workpapersState.kind==="ready"?state.workpapersState.workpapers:null,
+                      onOpenAnchor:(anchor,doc)=>void navigate({pathname:location.pathname,hash:"#evidence"},{state:{folder:closingFolderId,fromStatements:true,anchor,doc}})}}                    state={state.financialStatementsStructuredState}
+                  /></div>
                 </section>
               </div>
-            </div>
-          </WorkbenchPanel>
-
-          <WorkbenchPanel activePanel={activePanel} panelId="evidence" unframed>
-            <WorkpapersPanel
-              activeTenant={state.activeTenant}
-              closingFolder={state.closingFolder}
-              closingFolderId={state.closingFolder.id}
-              effectiveRoles={state.effectiveRoles}
-              initialState={state.workpapersState}
-              key={`${state.activeTenant.tenantId}-${state.closingFolder.id}-${state.workpapersPanelRefreshKey}`}
-            />
-          </WorkbenchPanel>
-
-          <WorkbenchPanel activePanel={activePanel} panelId="export" unframed>
-            <div className="grid gap-6">
-              <ExportAuditPackPanel
-                activeTenant={state.activeTenant}
-                closingFolderId={state.closingFolder.id}
-                key={`exports-${state.activeTenant.tenantId}-${state.closingFolder.id}`}
-                onExportPackCreateSucceeded={handleExportPackCreateSucceeded}
-              />
-
+              <div hidden={statement!=="annex"}>
               <MinimalAnnexPanel
                 activeTenant={state.activeTenant}
                 closingFolderId={state.closingFolder.id}
                 key={`minimal-annex-${state.activeTenant.tenantId}-${state.closingFolder.id}`}
                 postExportPackRefreshRequestId={state.minimalAnnexRefreshRequestId}
-              />
+                onOpenSource={(kind,code,id)=>{
+                  if(kind==="BALANCE_SHEET" || kind==="INCOME_STATEMENT"){setStatement(kind==="BALANCE_SHEET"?"balance":"income");return true;}
+                  const items=state.workpapersState.kind==="ready"?state.workpapersState.workpapers.items:[];
+                  if (kind==="EXPORT_PACK") {
+                    void navigate({pathname:location.pathname,hash:getWorkbenchPanelById("export").href},
+                      {state:{folder:closingFolderId,fromStatements:true,packId:id}});return true;
+                  }
+                  const matches=items.filter(item=>item.isCurrentStructure && (kind==="DOCUMENT"
+                    ? (!code || item.anchorCode===code) && item.documents.some(doc=>getReadableDocumentId(doc)===id)
+                    : item.anchorCode===code && (!id || item.workpaper?.id===id)));
+                  if(matches.length!==1)return false;
+                  void navigate({pathname:location.pathname,hash:"#evidence"}, {state:{folder:closingFolderId,fromStatements:true,
+                    anchor:matches[0].anchorCode,doc:kind==="DOCUMENT"?id:null}});return true;
+                }}
+              /></div>
             </div>
           </WorkbenchPanel>
-        </div>
+
+        </section>
       ) : (
         <section className="panel p-6">
           {state.kind === "loading" ? <StateMessage text="chargement dossier" /> : null}
@@ -1378,7 +1555,7 @@ function WorkbenchPanel({
 
   return (
     <section
-      aria-labelledby={definition.tabId}
+      aria-label={definition.label}
       className={className}
       data-anchor={definition.href.slice(1)}
       hidden={!active}
@@ -1405,23 +1582,23 @@ function OverviewWorkbenchPanel({
   return (
     <div className="grid min-w-0 gap-5">
       <div className="grid gap-2">
-        <p className="label-eyebrow">Vue d'ensemble</p>
-        <h3 className="text-xl font-semibold text-foreground">Decision du moment</h3>
+        <h2 className="text-xl font-semibold text-foreground">Synthèse du dossier</h2>
       </div>
 
       <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
         <section className="min-w-0 rounded-lg border bg-background/80 p-4">
           <div className="grid gap-3">
             <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <StatusPill label={model.status.label} tone={model.status.tone} />
+              <ClosingFolderStatusPill status={model.closingFolder.status} /><StatusPill label={model.status.label} tone={model.status.tone} />
               <span className="text-sm font-semibold text-foreground">
                 {activeTenant.tenantName}
               </span>
             </div>
             <p className="text-sm leading-6 text-muted-foreground">{model.status.detail}</p>
-            <dl className="grid gap-3 sm:grid-cols-2">
+            <details><summary>Informations du dossier</summary><dl className="grid gap-3 sm:grid-cols-2">
+              <DetailItem label="Responsable">Non renseigné</DetailItem>
               <DetailItem label="Reference dossier">
-                <span>{model.closingFolder.externalRef === null ? "non renseignee" : "renseignee"}</span>
+                <span>{formatClosingFolderExternalRef(model.closingFolder.externalRef)}</span>
               </DetailItem>
               <DetailItem label="Periode">
                 <span className="tabular-nums">
@@ -1431,7 +1608,7 @@ function OverviewWorkbenchPanel({
                   )}
                 </span>
               </DetailItem>
-            </dl>
+            </dl></details>
           </div>
         </section>
 
@@ -1439,7 +1616,7 @@ function OverviewWorkbenchPanel({
           <div className="grid gap-3">
             <div className="grid gap-1">
               <p className="label-eyebrow">Prochaine action</p>
-              <h4 className="text-lg font-semibold text-foreground">{model.nextAction.label}</h4>
+              <h3 className="text-lg font-semibold text-foreground">{model.nextAction.label}</h3>
             </div>
             <p className="text-sm leading-6 text-muted-foreground">{model.nextAction.detail}</p>
             <div>
@@ -1460,9 +1637,9 @@ function OverviewWorkbenchPanel({
         <div className="grid gap-3">
           <div className="grid gap-1">
             <p className="label-eyebrow">Points a traiter avant revue</p>
-            <h4 className="text-lg font-semibold text-foreground">
+            <h3 className="text-lg font-semibold text-foreground">
               {model.blockers.length === 0 ? "Aucun point prioritaire signale" : "Points a traiter"}
-            </h4>
+            </h3>
           </div>
           <CockpitBlockerList blockers={model.blockers} onPanelChange={onPanelChange} />
         </div>
@@ -1480,203 +1657,44 @@ function OverviewWorkbenchPanel({
   );
 }
 
-function ClosingActionZone({
-  model,
-  onPanelChange
-}: {
-  model: CockpitModel;
-  onPanelChange: (panelId: WorkbenchPanelId) => void;
-}) {
-  const nextActionPanel = getWorkbenchPanelByHref(model.nextAction.href).id;
-
-  return (
-    <div className="flex flex-col gap-3 text-sm lg:flex-row lg:items-center lg:justify-between">
-      <div className="min-w-0">
-        <p className="font-semibold text-foreground">{model.status.label}</p>
-        <p className="text-muted-foreground">{model.nextAction.detail}</p>
-      </div>
-      <div className="flex flex-wrap items-center gap-3">
-        <Button
-          onClick={() => {
-            onPanelChange(nextActionPanel);
-          }}
-          size="sm"
-          type="button"
-        >
-          {model.nextAction.label}
-        </Button>
-        <Button asChild size="sm" variant="outline">
-          <Link to="/">Retour dossiers</Link>
-        </Button>
-      </div>
-    </div>
-  );
-}
-
 function ClosingCockpit({
-  activeTenant,
-  activePanel,
-  model,
-  onPanelChange
+  activePanel, model, onPanelChange
 }: {
-  activeTenant: ActiveTenant;
   activePanel: WorkbenchPanelId;
   model: CockpitModel;
   onPanelChange: (panelId: WorkbenchPanelId) => void;
 }) {
   return (
-    <section
-      aria-labelledby="closing-cockpit-title"
-      className="panel scroll-mt-28 p-4"
-      id="closing-cockpit"
-    >
-      <div className="grid gap-4">
-        <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start">
-          <div className="min-w-0">
-            <p className="label-eyebrow">Dossier courant</p>
-            <h3
-              className="mt-2 text-2xl font-semibold text-foreground"
-              id="closing-cockpit-title"
-            >
-              {model.closingFolder.name}
-            </h3>
-            <p className="mt-2 text-sm text-muted-foreground">
-              Tenant actif : {activeTenant.tenantName} - Periode :{" "}
-              <span className="tabular-nums">
-                {formatClosingPeriod(
-                  model.closingFolder.periodStartOn,
-                  model.closingFolder.periodEndOn
-                )}
-              </span>
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 lg:justify-end">
-            <StatusPill label={model.status.label} tone={model.status.tone} />
-            <p className="text-sm font-medium text-foreground">Revue humaine requise</p>
-          </div>
+    <div aria-label="Parcours du dossier" className="panel workspace-progress">
+      <h2 className="sr-only">Étapes du dossier</h2>
+      <nav aria-label="Sections du dossier">
+        <div role="tablist" aria-label="Panneaux du workbench" className="step-ribbon">
+          {model.steps.map((step) => {
+            const panel = getWorkbenchPanelByHref(step.href);
+            return (
+              <button type="button" role="tab" key={panel.id}
+                onKeyDown={event => {
+                  const tabs = Array.from(event.currentTarget.parentElement!.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+                  const i = tabs.indexOf(event.currentTarget);
+                  const next = event.key === "ArrowRight" ? (i + 1) % tabs.length :
+                    event.key === "ArrowLeft" ? (i + tabs.length - 1) % tabs.length :
+                    event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : -1;
+                  if (next >= 0) { event.preventDefault(); tabs[next]?.focus(); tabs[next]?.click(); }
+                }} id={panel.tabId}
+                aria-controls={panel.panelId} aria-label={panel.label}
+                aria-selected={panel.id === activePanel}
+                onClick={() => onPanelChange(panel.id)}>
+                <strong>{panel.label}</strong><StatusPill label={step.stateLabel} tone={step.tone} />
+              </button>
+            );
+          })}
         </div>
-
-        <dl className="flex flex-wrap gap-2">
-          <CockpitMetaChip label="Statut du dossier">
-            <ClosingFolderStatusPill status={model.closingFolder.status} />
-          </CockpitMetaChip>
-          <CockpitMetaChip label="Reference dossier">
-            <span>{formatOptionalText(model.closingFolder.externalRef)}</span>
-          </CockpitMetaChip>
-          <CockpitMetaChip label="Debut periode">
-            <span className="tabular-nums">{formatLocalDate(model.closingFolder.periodStartOn)}</span>
-          </CockpitMetaChip>
-          <CockpitMetaChip label="Fin periode">
-            <span className="tabular-nums">{formatLocalDate(model.closingFolder.periodEndOn)}</span>
-          </CockpitMetaChip>
-        </dl>
-
-        <div className="grid gap-3">
-          <div className="grid gap-1">
-            <p className="label-eyebrow">Progression dossier</p>
-            <h4 className="text-lg font-semibold text-foreground">
-              Dossier - Import - Mapping - Controles - Previsualisations - Preuves - Export
-            </h4>
-          </div>
-          <ol
-            aria-label="progression closing"
-            className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7"
-          >
-            {model.steps.map((step) => (
-              <li className="min-w-0" key={step.label}>
-                <button
-                  className="block h-full w-full rounded-lg border bg-background/80 p-2.5 text-left text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                  onClick={() => {
-                    onPanelChange(getWorkbenchPanelByHref(step.href).id);
-                  }}
-                  type="button"
-                >
-                  <span className="grid gap-1.5">
-                    <span className="text-sm font-semibold">{step.label}</span>
-                    <StatusPill label={step.stateLabel} tone={step.tone} />
-                    <span className="text-xs text-muted-foreground">{step.detail}</span>
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ol>
-        </div>
-
-        <div className="grid gap-3 xl:grid-cols-[minmax(0,1.1fr)_minmax(280px,0.9fr)]">
-          <div className="rounded-lg border bg-muted/20 p-3">
-            <div className="grid gap-2">
-              <div className="grid gap-1">
-                <p className="label-eyebrow">Prochaine action</p>
-                <p className="text-lg font-semibold text-foreground">{model.nextAction.label}</p>
-              </div>
-              <p className="text-sm text-muted-foreground">{model.nextAction.detail}</p>
-            </div>
-          </div>
-
-          <div className="rounded-lg border bg-muted/20 p-3">
-            <div className="grid gap-2">
-              <div className="grid gap-1">
-                <p className="label-eyebrow">Points a traiter avant revue</p>
-                <p className="text-sm font-semibold text-foreground">
-                  {model.blockers.length === 0
-                    ? "Aucun point prioritaire signale"
-                    : `${model.blockers.length} point(s) a traiter`}
-                </p>
-              </div>
-              <CockpitBlockerList blockers={model.blockers} onPanelChange={onPanelChange} />
-            </div>
-          </div>
-        </div>
-
-        <dl className="grid gap-3 lg:grid-cols-3">
-          <CockpitFactCard label="Progression du closing" value={model.readySummary} />
-          <CockpitFactCard label="Preuves et revue" value={model.evidenceReview} />
-          <CockpitFactCard
-            label="Disponibilite des previsualisations"
-            value={model.previewExport}
-          />
-        </dl>
-
-        <nav aria-label="Sections du dossier">
-          <div
-            aria-label="Panneaux du workbench"
-            className="flex flex-wrap gap-2"
-            role="tablist"
-          >
-            {workbenchPanels.map((panel) => {
-              const selected = panel.id === activePanel;
-
-              return (
-                <button
-                  aria-controls={panel.panelId}
-                  aria-selected={selected}
-                  className={`inline-flex rounded-md border px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
-                    selected ? "bg-[hsl(var(--state-selected))]" : "bg-background/80"
-                  }`}
-                  id={panel.tabId}
-                  key={panel.id}
-                  onClick={() => {
-                    onPanelChange(panel.id);
-                  }}
-                  role="tab"
-                  type="button"
-                >
-                  {panel.label}
-                </button>
-              );
-            })}
-          </div>
-        </nav>
-      </div>
-    </section>
-  );
-}
-
-function CockpitMetaChip({ children, label }: { children: React.ReactNode; label: string }) {
-  return (
-    <div className="inline-flex min-h-9 items-center gap-2 rounded-md border bg-background/80 px-3 py-2">
-      <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
-      <dd className="text-sm font-semibold text-foreground">{children}</dd>
+      </nav>
+      <details className="step-followup">
+        <summary>Suivi des étapes</summary>
+        <ol aria-label="progression closing">{model.steps.map(step =>
+          <li key={step.href}><strong>{getWorkbenchPanelByHref(step.href).label}</strong> · {step.detail}</li>)}</ol>
+      </details>
     </div>
   );
 }
@@ -2063,29 +2081,15 @@ function dedupeCockpitBlockers(blockers: CockpitBlocker[]) {
 }
 
 function createCockpitSteps(state: ClosingReadyState): CockpitStep[] {
+  const controls = createControlsStep(state.controlsState);
   return [
-    {
-      detail: formatClosingPeriod(
-        state.closingFolder.periodStartOn,
-        state.closingFolder.periodEndOn
-      ),
-      href: "#vue-closing",
-      label: "Dossier",
-      stateLabel: state.closingFolder.status === "ARCHIVED" ? "archive" : "en preparation",
-      tone: state.closingFolder.status === "ARCHIVED" ? "info" : "warning"
-    },
     createImportStep(state.controlsState),
     createMappingStep(state.manualMappingState),
-    createControlsStep(state.controlsState),
-    createPreviewsStep(state.financialSummaryState, state.financialStatementsStructuredState),
+    { label: "Bouclement", href: "#bouclement", detail: "Le journal indique les brouillons et leur version de balance.", stateLabel: "à consulter", tone: "neutral" },
     createEvidenceStep(state.workpapersState),
-    {
-      detail: "Etat determine dans la section Export de revue.",
-      href: "#export-review",
-      label: "Export",
-      stateLabel: "indetermine",
-      tone: "neutral"
-    }
+    createPreviewsStep(state.financialSummaryState, state.financialStatementsStructuredState),
+    { ...controls, stateLabel: controls.stateLabel === "pret" ? "contrôles prêts" : controls.stateLabel },
+    { label: "Export", href: "#export-review", detail: "Consulter les conditions et les générations dans Export.", stateLabel: "à consulter", tone: "neutral" }
   ];
 }
 
@@ -2186,7 +2190,7 @@ function createControlsStep(controlsState: ControlsShellState): CockpitStep {
     return {
       detail: "Etat de preparation en chargement.",
       href: "#controls",
-      label: "Controles",
+      label: "Revue",
       stateLabel: "chargement",
       tone: "neutral"
     };
@@ -2196,7 +2200,7 @@ function createControlsStep(controlsState: ControlsShellState): CockpitStep {
     return {
       detail: "Etat de preparation indisponible.",
       href: "#controls",
-      label: "Controles",
+      label: "Revue",
       stateLabel: controlsState.kind === "invalid_payload" ? "incoherent" : "indisponible",
       tone: controlsState.kind === "invalid_payload" ? "error" : "warning"
     };
@@ -2206,7 +2210,7 @@ function createControlsStep(controlsState: ControlsShellState): CockpitStep {
     return {
       detail: "Controles prets, revue a completer.",
       href: "#controls",
-      label: "Controles",
+      label: "Revue",
       stateLabel: "pret",
       tone: "success"
     };
@@ -2215,7 +2219,7 @@ function createControlsStep(controlsState: ControlsShellState): CockpitStep {
   return {
     detail: "Controles bloquants.",
     href: "#controls",
-    label: "Controles",
+    label: "Revue",
     stateLabel: "bloque",
     tone: "error"
   };
@@ -2232,7 +2236,7 @@ function createPreviewsStep(
     return {
       detail: "Previsualisations en chargement.",
       href: "#previews",
-      label: "Previsualisations",
+      label: "États",
       stateLabel: "chargement",
       tone: "neutral"
     };
@@ -2245,7 +2249,7 @@ function createPreviewsStep(
     return {
       detail: "Previsualisations indisponibles.",
       href: "#previews",
-      label: "Previsualisations",
+      label: "États",
       stateLabel:
         financialSummaryState.kind === "invalid_payload" ||
         financialStatementsStructuredState.kind === "invalid_payload"
@@ -2266,7 +2270,7 @@ function createPreviewsStep(
     return {
       detail: "Non statutaires, pour revue humaine.",
       href: "#previews",
-      label: "Previsualisations",
+      label: "États",
       stateLabel: "disponibles",
       tone: "success"
     };
@@ -2279,7 +2283,7 @@ function createPreviewsStep(
     return {
       detail: "Aucune previsualisation exploitable.",
       href: "#previews",
-      label: "Previsualisations",
+      label: "États",
       stateLabel: "aucune",
       tone: "warning"
     };
@@ -2288,7 +2292,7 @@ function createPreviewsStep(
   return {
     detail: "Previsualisation partielle ou bloquee.",
     href: "#previews",
-    label: "Previsualisations",
+    label: "États",
     stateLabel: "partiel",
     tone: "warning"
   };
@@ -2299,7 +2303,7 @@ function createEvidenceStep(workpapersState: WorkpapersShellState): CockpitStep 
     return {
       detail: "Preuves en chargement.",
       href: "#evidence",
-      label: "Preuves",
+      label: "Justifications",
       stateLabel: "chargement",
       tone: "neutral"
     };
@@ -2309,7 +2313,7 @@ function createEvidenceStep(workpapersState: WorkpapersShellState): CockpitStep 
     return {
       detail: "Preuves indisponibles.",
       href: "#evidence",
-      label: "Preuves",
+      label: "Justifications",
       stateLabel: workpapersState.kind === "invalid_payload" ? "incoherent" : "indisponible",
       tone: workpapersState.kind === "invalid_payload" ? "error" : "warning"
     };
@@ -2322,7 +2326,7 @@ function createEvidenceStep(workpapersState: WorkpapersShellState): CockpitStep 
     return {
       detail: "Aucune rubrique courante a documenter.",
       href: "#evidence",
-      label: "Preuves",
+      label: "Justifications",
       stateLabel: "vide",
       tone: "neutral"
     };
@@ -2332,7 +2336,7 @@ function createEvidenceStep(workpapersState: WorkpapersShellState): CockpitStep 
     return {
       detail: `${summaryCounts.missingCount} justification(s) manquante(s), ${documentCounts.unverifiedCount} piece(s) non verifiee(s).`,
       href: "#evidence",
-      label: "Preuves",
+      label: "Justifications",
       stateLabel: "a completer",
       tone: "warning"
     };
@@ -2341,7 +2345,7 @@ function createEvidenceStep(workpapersState: WorkpapersShellState): CockpitStep 
   return {
     detail: `${summaryCounts.withWorkpaperCount} justification(s), ${documentCounts.verifiedCount} piece(s) verifiee(s).`,
     href: "#evidence",
-    label: "Preuves",
+    label: "Justifications",
     stateLabel: "pret",
     tone: "success"
   };
@@ -2471,7 +2475,35 @@ function formatShellStateLabel(kind: string) {
   return "indisponible";
 }
 
-function ClosingFoldersSlot({ state }: { state: EntrypointListState }) {
+type PortfolioView = {query:string; year:string; status:string; sort:string; page:number};
+const portfolioViews = new WeakMap<ReadyMeState, PortfolioView>();
+
+function ClosingFoldersSlot({ state, profile, enhanced=false }: { state: EntrypointListState; profile:ReadyMeState; enhanced?:boolean }) {
+  const saved = portfolioViews.get(profile);
+  const [query,setQuery]=useState(saved?.query??"");
+  const [year,setYear]=useState(saved?.year??"");
+  const [status,setStatus]=useState(saved?.status??"");
+  const [sort,setSort]=useState(saved?.sort??(enhanced?"activity":"service"));
+  const [page,setPage]=useState(saved?.page??0);
+  useEffect(()=>{
+    portfolioViews.set(profile, {query,year,status,sort,page});
+  },[profile,query,year,status,sort,page]);
+  const filtered = (state.kind==="list_ready"?state.closingFolders:[]).filter(folder =>
+    (!status || folder.status === status) && (!year || folder.periodStartOn.startsWith(year)) &&
+    [folder.name, folder.externalRef].some(value => value?.toLocaleLowerCase("fr").includes(query.trim().toLocaleLowerCase("fr")))
+  );
+  if (sort === "name") filtered.sort((a,b) => a.name.localeCompare(b.name, "fr"));
+  if (sort === "year") filtered.sort((a,b) => b.periodStartOn.localeCompare(a.periodStartOn));
+  const pageCount=Math.max(1,Math.ceil(filtered.length/25));
+  const currentPage=Math.min(page,pageCount-1);
+  const ids=(sort==="activity"?filtered:filtered.slice(currentPage*25,currentPage*25+25)).map(f=>f.id).join(",");
+  const details=usePortfolioDetails(enhanced && state.kind==="list_ready"?state.activeTenant:undefined,ids);
+  if(sort==="activity" && details){
+    const dates=new Map(details.map(row=>[row.folder.id,row.latestActivityAt?Date.parse(row.latestActivityAt):0]));
+    filtered.sort((a,b)=>(dates.get(b.id)??0)-(dates.get(a.id)??0) || a.name.localeCompare(b.name,"fr"));
+  }
+  const visible=enhanced?filtered.slice(currentPage*25,currentPage*25+25):filtered;
+
   if (state.kind === "list_loading") {
     return <StateMessage text="chargement dossiers" />;
   }
@@ -2493,52 +2525,43 @@ function ClosingFoldersSlot({ state }: { state: EntrypointListState }) {
   }
 
   return (
-    <ul className="grid gap-4" aria-label="liste dossiers">
-      {state.closingFolders.map((closingFolder) => (
-        <li key={closingFolder.id}>
-          <ClosingFolderListCard closingFolder={closingFolder} />
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function ClosingFolderListCard({ closingFolder }: { closingFolder: ClosingFolderListItem }) {
-  return (
-    <article className="rounded-xl border bg-background/80 p-5">
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start">
-        <div className="grid gap-4">
-          <div className="grid gap-2">
-            <p className="text-lg font-semibold text-foreground">{closingFolder.name}</p>
-          </div>
-          <dl className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-            <DetailItem label="Statut du dossier">
-              <ClosingFolderStatusPill status={closingFolder.status} />
-            </DetailItem>
-            <DetailItem label="Periode">
-              <span>{formatClosingPeriod(closingFolder.periodStartOn, closingFolder.periodEndOn)}</span>
-            </DetailItem>
-            <DetailItem label="Reference externe">
-              <span>{formatClosingFolderExternalRef(closingFolder.externalRef)}</span>
-            </DetailItem>
-            {closingFolder.archivedAt !== null ? (
-              <DetailItem label="Archive">
-                <span>{formatArchivedAt(closingFolder.archivedAt)}</span>
-              </DetailItem>
-            ) : null}
-          </dl>
-        </div>
-        <div className="flex items-start lg:justify-end">
-          <Button asChild size="sm" variant="outline">
-            <Link to={`/closing-folders/${closingFolder.id}`}>Ouvrir</Link>
-          </Button>
-        </div>
+    <div className="grid gap-3">
+      <div className="flex flex-wrap items-end gap-3">
+        <label htmlFor="portfolio-search">Rechercher un dossier<Input id="portfolio-search" type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Nom ou référence" /></label>
+        <label>Exercice <select value={year} onChange={e => setYear(e.target.value)}><option value="">Tous</option>
+          {[...new Set(state.closingFolders.map(f => f.periodStartOn.slice(0,4)))].sort().reverse().map(y => <option key={y}>{y}</option>)}
+        </select></label>
+        <label>État <select value={status} onChange={e => setStatus(e.target.value)}><option value="">Tous</option>
+          <option value="DRAFT">En préparation</option><option value="ARCHIVED">Archivé</option></select></label>
+        <label>Tri <select value={sort} onChange={e => setSort(e.target.value)}><option value="service">Ordre du portefeuille</option>
+          {enhanced && <option value="activity">Activité récente</option>}<option value="name">Nom</option><option value="year">Exercice</option></select></label>
+        {(query || year || status) && <button type="button" onClick={() => { setQuery(""); setYear(""); setStatus(""); }}>Effacer les filtres</button>}
       </div>
-    </article>
+      {!filtered.length ? <p role="status">Aucun dossier ne correspond aux critères.</p> :
+        <div className="overflow-x-auto"><table className="workspace-table" aria-label="liste dossiers">
+          <thead><tr><th>Dossier</th><th>Période</th><th>Statut du dossier</th><th>Référence</th>{enhanced && <><th>Dernière activité</th><th>Blocages</th><th>Prochaine action</th><th>Options</th></>}</tr></thead>
+          <tbody>{visible.map(folder => <tr key={folder.id} onClick={event=>{if(!(event.target as HTMLElement).closest("a,button,summary,details") && !window.getSelection()?.toString())event.currentTarget.querySelector("a")?.click();}}>
+            <td><Link to={'/closing-folders/' + folder.id}>{folder.name}</Link></td>
+            <td>{formatClosingPeriod(folder.periodStartOn,folder.periodEndOn)}</td>
+            <td><ClosingFolderStatusPill status={folder.status}/>{folder.archivedAt && <small> · {formatArchivedAt(folder.archivedAt)}</small>}</td>
+            <td>{formatClosingFolderExternalRef(folder.externalRef)}</td>{enhanced && <PortfolioCells entry={details?.find(row=>row.folder.id===folder.id)}/>}
+          </tr>)}</tbody>
+        </table>{enhanced && pageCount>1 && <nav aria-label="Pages du portefeuille"><button type="button" disabled={currentPage===0} onClick={()=>setPage(currentPage-1)}>Précédente</button> {currentPage+1} / {pageCount} <button type="button" disabled={currentPage===pageCount-1} onClick={()=>setPage(currentPage+1)}>Suivante</button></nav>}</div>}
+    </div>
   );
 }
 
-function ControlsSlot({ state }: { state: ControlsShellState }) {
+function ContextControl({state, panel, toMapping}: {state:ControlsShellState; panel:"import"|"mapping"|"previews"; toMapping:()=>void}) {
+  if (state.kind!=="ready") return <p role="status">Contrôle de cette étape indisponible.</p>;
+  const code = panel==="import" ? "LATEST_VALID_BALANCE_IMPORT_PRESENT" : "MANUAL_MAPPING_COMPLETE_ON_LATEST_IMPORT";
+  const c = state.controls.controls.find(control => control.code===code);
+  if (!c) return null;
+  return <div className="rounded border px-3 py-2"><strong>{controlLabelByCode[c.code]}</strong> · <ControlStatusBadge status={c.status}/>
+    {c.status==="FAIL" && <span>{panel==="import" ? " · Importez une balance valide." : " · Des comptes doivent être affectés."}
+      {panel==="previews" && <button type="button" onClick={toMapping}>Corriger les affectations</button>}</span>}</div>;
+}
+
+function ControlsSlot({ state, onCorrect }: { state: ControlsShellState; onCorrect:(panel:"import"|"mapping")=>void }) {
   if (state.kind === "loading") {
     return <StateMessage text="chargement controles" />;
   }
@@ -2575,10 +2598,10 @@ function ControlsSlot({ state }: { state: ControlsShellState }) {
     return <StateMessage text="controles indisponibles" />;
   }
 
-  return <ControlsNominalBlocks controls={state.controls} />;
+  return <ControlsNominalBlocks controls={state.controls} onCorrect={onCorrect}/>;
 }
 
-function FinancialSummarySlot({ state }: { state: FinancialSummaryShellState }) {
+function FinancialSummarySlot({ state,currency }: { state: FinancialSummaryShellState;currency:string|null }) {
   if (state.kind === "loading") {
     return <StateMessage text="chargement synthese financiere" />;
   }
@@ -2615,12 +2638,13 @@ function FinancialSummarySlot({ state }: { state: FinancialSummaryShellState }) 
     return <StateMessage text="synthese financiere indisponible" />;
   }
 
-  return <FinancialSummaryNominalBlocks summary={state.summary} />;
+  return <FinancialSummaryNominalBlocks currency={currency} summary={state.summary} />;
 }
 
 function FinancialStatementsStructuredSlot({
-  state
+  state, statement, sources
 }: {
+  statement:"balance"|"income"|"annex"; sources:SourceNavigation;
   state: FinancialStatementsStructuredShellState;
 }) {
   if (state.kind === "loading") {
@@ -2661,86 +2685,17 @@ function FinancialStatementsStructuredSlot({
 
   return (
     <FinancialStatementsStructuredNominalBlocks
-      financialStatements={state.financialStatements}
+      financialStatements={state.financialStatements} statement={statement} sources={sources}
     />
-  );
-}
-
-function ImportBalanceUploadPanel({
-  canImport,
-  closingFolder,
-  fileInputRef,
-  importState,
-  onFileChange,
-  onImport,
-  selectedImportFile
-}: {
-  canImport: boolean;
-  closingFolder: ClosingFolderSummary;
-  fileInputRef: RefObject<HTMLInputElement>;
-  importState: ImportBalanceState;
-  onFileChange: (event: ChangeEvent<HTMLInputElement>) => void;
-  onImport: () => void;
-  selectedImportFile: File | null;
-}) {
-  const importDisabled =
-    closingFolder.status === "ARCHIVED" ||
-    importState.kind === "uploading" ||
-    importState.kind === "conflict_archived";
-
-  return (
-    <section
-      aria-labelledby="balance-import-upload-title"
-      className="min-w-0 overflow-hidden rounded-lg border bg-background/80 p-4"
-    >
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] lg:items-start">
-        <div className="grid min-w-0 gap-1">
-          <p className="label-eyebrow">Nouvel import CSV</p>
-          <h4 className="text-base font-semibold text-foreground" id="balance-import-upload-title">
-            Ajouter une version
-          </h4>
-          <p className="text-sm text-muted-foreground">
-            CSV uniquement. La nouvelle version reste soumise aux controles existants.
-          </p>
-        </div>
-        <div className="grid min-w-0 gap-3">
-          <div className="grid min-w-0 gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
-            <div className="grid min-w-0 gap-2">
-              <label className="text-sm font-medium text-foreground" htmlFor="balance-import-file">
-                Fichier CSV
-              </label>
-              <Input
-                accept=".csv,text/csv"
-                disabled={importDisabled}
-                id="balance-import-file"
-                onChange={onFileChange}
-                ref={fileInputRef}
-                type="file"
-              />
-            </div>
-            <Button disabled={!canImport} onClick={onImport} size="sm" type="button">
-              Importer la balance
-            </Button>
-          </div>
-          <ImportBalanceStatus
-            closingFolder={closingFolder}
-            importState={importState}
-            selectedImportFile={selectedImportFile}
-          />
-        </div>
-      </div>
-    </section>
   );
 }
 
 function ImportBalanceStatus({
   closingFolder,
-  importState,
-  selectedImportFile
+  importState
 }: {
   closingFolder: ClosingFolderSummary;
   importState: ImportBalanceState;
-  selectedImportFile: File | null;
 }) {
   const archived =
     closingFolder.status === "ARCHIVED" || importState.kind === "conflict_archived";
@@ -2748,6 +2703,10 @@ function ImportBalanceStatus({
   if (archived) {
     return <StateMessage text="dossier archive, import impossible" />;
   }
+
+  if (importState.kind === "unconfirmed") return <div role="status"><strong>Résultat de l’import non confirmé.</strong><p>{importState.historyAvailable ? "L’historique a été relu. Vérifiez les versions avant un nouvel aperçu." : "L’historique est indisponible. Rouvrez le dossier pour vérifier la version avant un nouvel aperçu."}</p></div>;
+
+  if (importState.kind === "preview_conflict") return <StateMessage text="Le dossier ou sa base a changé. Relisez l’historique et refaites l’aperçu." />;
 
   if (importState.kind === "uploading") {
     return <StateMessage text="import balance en cours" />;
@@ -2859,34 +2818,37 @@ function ImportBalanceStatus({
     return <StateMessage text="import indisponible" />;
   }
 
-  if (selectedImportFile === null) {
-    return <StateMessage text="aucun fichier selectionne" />;
-  }
-
-  if (!hasCsvFileExtension(selectedImportFile.name)) {
-    return <StateMessage text="fichier CSV requis" />;
-  }
-
-  return <StateMessage text={`fichier pret : ${selectedImportFile.name}`} />;
+  return null;
 }
 
 function ManualMappingSlot({
+  flagTenant,activityTenant,currency,requested,papers,onJournal,postings,focusRequest,
   closingFolder,
   effectiveRoles,
   state,
   selectedTargets,
   manualMappingMutationState,
   manualMappingRefreshPending,
+  onBatch,
+  onWorkpaper,onWorkpaperQueue,
+  onAssistance, assistanceSlot,
+  onSelectAccount,
   onTargetChange,
   onSave,
   onDelete
 }: {
+  focusRequest?:string;postings?:PostedAdjustment[]|null;activityTenant?:ActiveTenant;flagTenant?:ActiveTenant; currency?:string|null;requested?:string;papers?:import("../lib/api/workpapers").ClosingWorkpapersReadModel;onJournal?:(code:string)=>void;
   closingFolder: ClosingFolderSummary;
   effectiveRoles: EffectiveRolesHint;
   state: ManualMappingShellState;
   selectedTargets: Record<string, string | undefined>;
   manualMappingMutationState: ManualMappingMutationState;
   manualMappingRefreshPending: boolean;
+  onSelectAccount: (code:string|null) => void;
+  assistanceSlot: (host:HTMLDivElement|null) => void;
+  onAssistance: (code:string) => void;
+  onWorkpaperQueue?:(code?:string)=>void;onWorkpaper: (accountCode:string) => void;
+  onBatch: (command:BatchMappingCommand) => Promise<BatchMappingOutcome>;
   onTargetChange: (accountCode: string, targetCode: string) => void;
   onSave: (accountCode: string) => void;
   onDelete: (accountCode: string) => void;
@@ -2908,7 +2870,7 @@ function ManualMappingSlot({
   }
 
   if (state.kind === "server_error") {
-    return <StateMessage text="erreur serveur mapping" />;
+    return <><ManualMappingMutationStatus state={manualMappingMutationState}/><StateMessage text="erreur serveur mapping" /></>;
   }
 
   if (state.kind === "network_error") {
@@ -2934,8 +2896,6 @@ function ManualMappingSlot({
   );
   const writable = isManualMappingWritable(closingFolder, effectiveRoles, state.projection);
   const controlsDisabled = !writable || manualMappingRefreshPending;
-  const targetByCode = createTargetByCode(state.projection);
-  const selectableTargets = state.projection.targets.filter((target) => target.selectable);
 
   return (
     <div className="grid gap-4">
@@ -2961,233 +2921,8 @@ function ManualMappingSlot({
 
       <ManualMappingMutationStatus state={manualMappingMutationState} />
 
-      <section
-        aria-labelledby="manual-mapping-table-title"
-        className="min-w-0 overflow-hidden rounded-lg border bg-muted/20 p-4"
-      >
-        <div className="grid min-w-0 gap-3">
-          <h4 className="text-lg font-semibold text-foreground" id="manual-mapping-table-title">
-            Revue des affectations
-          </h4>
-          {state.projection.lines.length === 0 ? (
-            <p className="text-sm font-medium text-foreground">aucune ligne a mapper</p>
-          ) : (
-            <div className="min-w-0 overflow-hidden rounded-lg border bg-background/80">
-              <table className="w-full table-fixed text-sm">
-                <caption className="sr-only">Table de revue du mapping manuel</caption>
-                <thead className="hidden bg-muted/40 text-muted-foreground 2xl:table-header-group">
-                  <tr>
-                    <th className="w-[24%] px-3 py-2 text-left font-medium" scope="col">
-                      Compte
-                    </th>
-                    <th className="w-[18%] px-3 py-2 pr-6 text-right font-medium" scope="col">
-                      Montants importés
-                    </th>
-                    <th className="w-[44%] px-3 py-2 pl-6 text-left font-medium" scope="col">
-                      Affectation
-                    </th>
-                    <th className="w-[14%] px-3 py-2 text-left font-medium" scope="col">
-                      Action
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {state.projection.lines.map((line) => {
-                    const currentMapping = findManualMappingForAccount(
-                      state.projection,
-                      line.accountCode
-                    );
-                    const selectedTargetCode = selectedTargets[line.accountCode] ?? "";
-                    const currentMappingDisplay =
-                      currentMapping === undefined
-                        ? { code: null, label: "Aucune affectation" }
-                        : {
-                            code: currentMapping.targetCode,
-                            label:
-                              targetByCode.get(currentMapping.targetCode)?.label ??
-                              currentMapping.targetCode
-                          };
-                    const selectedTargetDisplay =
-                      selectedTargetCode === ""
-                        ? null
-                        : {
-                            code: selectedTargetCode,
-                            label: targetByCode.get(selectedTargetCode)?.label ?? selectedTargetCode
-                          };
-                    const targetChanged =
-                      currentMapping !== undefined &&
-                      selectedTargetCode !== "" &&
-                      currentMapping.targetCode !== selectedTargetCode;
-                    const showPrimaryAction = currentMapping === undefined || targetChanged;
-                    const primaryActionLabel =
-                      currentMapping === undefined ? "Affecter" : "Mettre à jour";
-                    const saveDisabled =
-                      controlsDisabled ||
-                      selectedTargetCode === "" ||
-                      currentMapping?.targetCode === selectedTargetCode;
-
-                    return (
-                      <tr
-                        aria-label={`ligne mapping ${line.accountCode}`}
-                        className="grid min-w-0 gap-4 p-3 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] lg:items-start lg:gap-x-6 lg:gap-y-4 2xl:table-row 2xl:p-0"
-                        key={line.accountCode}
-                      >
-                        <td className="block min-w-0 overflow-hidden lg:col-start-1 lg:row-start-1 2xl:col-auto 2xl:row-auto 2xl:table-cell 2xl:px-3 2xl:py-3 2xl:align-top">
-                          <div className="grid min-w-0 gap-1">
-                            <span className="text-xs font-medium text-muted-foreground 2xl:hidden">
-                              Compte
-                            </span>
-                            <span className="block max-w-full break-words text-sm font-semibold leading-5 text-foreground">
-                              {line.accountLabel}
-                            </span>
-                            <span className="block max-w-full break-all text-xs font-medium leading-5 tabular-nums text-muted-foreground">
-                              {line.accountCode}
-                            </span>
-                          </div>
-                        </td>
-                        <td className="block min-w-0 overflow-hidden lg:col-start-1 lg:row-start-2 2xl:col-auto 2xl:row-auto 2xl:table-cell 2xl:px-3 2xl:py-3 2xl:pr-6 2xl:align-top">
-                          <div className="grid min-w-0 gap-1 2xl:text-right">
-                            <span className="text-xs font-medium text-muted-foreground 2xl:hidden">
-                              Montants importés
-                            </span>
-                            <div className="grid min-w-0 gap-1">
-                              <span className="flex min-w-0 items-baseline justify-between gap-3">
-                                <span className="text-xs text-muted-foreground">Débit</span>
-                                <span className="shrink-0 whitespace-nowrap text-right tabular-nums text-foreground">
-                                  {formatFinancialAmount(line.debit)}
-                                </span>
-                              </span>
-                              <span className="flex min-w-0 items-baseline justify-between gap-3">
-                                <span className="text-xs text-muted-foreground">Crédit</span>
-                                <span className="shrink-0 whitespace-nowrap text-right tabular-nums text-foreground">
-                                  {formatFinancialAmount(line.credit)}
-                                </span>
-                              </span>
-                            </div>
-                          </div>
-                        </td>
-                        <td className="block min-w-0 overflow-hidden lg:col-start-2 lg:row-span-2 lg:row-start-1 2xl:col-auto 2xl:row-auto 2xl:row-span-1 2xl:table-cell 2xl:px-3 2xl:py-3 2xl:pl-6 2xl:align-top">
-                          <div
-                            aria-label={`affectation mapping ${line.accountCode}`}
-                            className="grid min-w-0 gap-3"
-                          >
-                            <span className="text-xs font-medium text-muted-foreground 2xl:hidden">
-                              Affectation
-                            </span>
-                            <div className="grid min-w-0 gap-1">
-                              <span className="text-xs font-medium text-muted-foreground">
-                                Affectation actuelle
-                              </span>
-                              <span className="break-words font-medium text-foreground">
-                                {currentMappingDisplay.label}
-                              </span>
-                              {currentMappingDisplay.code === null ? null : (
-                                <span
-                                  className="block max-w-full truncate text-xs font-mono text-muted-foreground"
-                                  title={currentMappingDisplay.code}
-                                >
-                                  {currentMappingDisplay.code}
-                                </span>
-                              )}
-                            </div>
-                            <div className="grid min-w-0 gap-2">
-                              <span className="text-xs font-medium text-muted-foreground">
-                                Nouvelle affectation
-                              </span>
-                              <label
-                                className="sr-only"
-                                htmlFor={`mapping-target-${line.accountCode}`}
-                              >
-                                Cible
-                              </label>
-                              <select
-                                className="h-10 w-full min-w-0 max-w-full truncate rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground disabled:cursor-not-allowed disabled:bg-muted"
-                                disabled={controlsDisabled}
-                                id={`mapping-target-${line.accountCode}`}
-                                onChange={(event) => {
-                                  onTargetChange(line.accountCode, event.currentTarget.value);
-                                }}
-                                value={selectedTargetCode}
-                              >
-                                <option value="">Choisir une rubrique</option>
-                                {selectableTargets.map((target) => (
-                                  <option key={target.code} value={target.code}>
-                                    {target.label}
-                                  </option>
-                                ))}
-                              </select>
-                              {selectedTargetDisplay === null ? (
-                                <span className="break-words text-sm font-medium text-muted-foreground">
-                                  Aucune nouvelle cible
-                                </span>
-                              ) : (
-                                <span className="grid min-w-0 gap-1">
-                                  <span className="break-words font-medium text-foreground">
-                                    {selectedTargetDisplay.label}
-                                  </span>
-                                  <span
-                                    className="block max-w-full truncate text-xs font-mono text-muted-foreground"
-                                    title={selectedTargetDisplay.code}
-                                  >
-                                    {selectedTargetDisplay.code}
-                                  </span>
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        </td>
-                        <td className="block min-w-0 overflow-hidden lg:col-start-2 lg:row-start-3 2xl:col-auto 2xl:row-auto 2xl:table-cell 2xl:px-3 2xl:py-3 2xl:align-top">
-                          <div className="grid min-w-0 gap-2">
-                            <span className="text-xs font-medium text-muted-foreground 2xl:hidden">
-                              Action
-                            </span>
-                            {showPrimaryAction ? (
-                              <Button
-                                className="w-full"
-                                disabled={saveDisabled}
-                                onClick={() => {
-                                  void onSave(line.accountCode);
-                                }}
-                                size="sm"
-                                type="button"
-                                variant="secondary"
-                              >
-                                {primaryActionLabel}
-                              </Button>
-                            ) : (
-                              <span
-                                className="rounded-md border border-dashed bg-muted/20 px-3 py-2 text-center text-xs font-medium text-muted-foreground"
-                                role="status"
-                              >
-                                Aucun changement
-                              </span>
-                            )}
-
-                            {currentMapping === undefined ? null : (
-                              <Button
-                                className="w-full text-muted-foreground"
-                                disabled={controlsDisabled}
-                                onClick={() => {
-                                  void onDelete(line.accountCode);
-                                }}
-                                size="sm"
-                                type="button"
-                                variant="ghost"
-                              >
-                                Retirer l'affectation
-                              </Button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      </section>
+      <ManualMappingWorkspace assistanceSlot={assistanceSlot} activityTenant={activityTenant} focusRequest={focusRequest} onWorkpaperQueue={onWorkpaperQueue} postings={postings} currency={currency} requested={requested} papers={papers} onJournal={onJournal} flagTenant={flagTenant} key={closingFolder.id + "/" + state.projection.latestImportVersion + "/" + state.projection.taxonomyVersion} onSelectAccount={onSelectAccount} onAssistance={onAssistance} onWorkpaper={onWorkpaper} onBatch={onBatch} projection={state.projection} disabled={controlsDisabled} selectedTargets={selectedTargets}
+        onChange={onTargetChange} onSave={onSave} onDelete={onDelete}/>
     </div>
   );
 }
@@ -3237,7 +2972,10 @@ function ManualMappingMutationStatus({ state }: { state: ManualMappingMutationSt
   return <StateMessage text={formatManualMappingMutationState(state)} />;
 }
 
-function ControlsNominalBlocks({ controls }: { controls: ClosingControlsSummary }) {
+function ControlsNominalBlocks({ controls, onCorrect }: { controls: ClosingControlsSummary; onCorrect:(panel:"import"|"mapping")=>void }) {
+  const [all,setAll] = useState(false);
+  const rank = {FAIL:0, NOT_APPLICABLE:1, PASS:2};
+  const visible = controls.controls.filter(c=>all || c.status==="FAIL").sort((a,b)=>rank[a.status]-rank[b.status]);
   return (
     <div className="grid gap-4">
       <ControlsBlock title="Resume de preparation">
@@ -3261,19 +2999,15 @@ function ControlsNominalBlocks({ controls }: { controls: ClosingControlsSummary 
       </ControlsBlock>
 
       <ControlsBlock title="Controles">
-        <ul className="grid gap-3">
-          {controls.controls.map((control) => (
-            <li className="rounded-lg border bg-muted/20 p-4" key={control.code}>
-              <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
-                <div className="grid gap-1">
-                  <p className="text-sm font-semibold text-foreground">{controlLabelByCode[control.code]}</p>
-                  <p className="text-sm text-muted-foreground">{control.message}</p>
-                </div>
-                <ControlStatusBadge status={control.status} />
-              </div>
-            </li>
-          ))}
-        </ul>
+        <div className="flex gap-3"><button type="button" aria-pressed={!all} onClick={()=>setAll(false)}>À traiter</button>
+          <button type="button" aria-pressed={all} onClick={()=>setAll(true)}>Tous les contrôles</button></div>
+        <div className="overflow-x-auto"><table className="workspace-table"><caption className="sr-only">Contrôles de préparation</caption>
+          <thead><tr><th>Objet</th><th>Résultat</th><th>Explication</th><th>Correction</th></tr></thead>
+          <tbody>{visible.map(c=><tr key={c.code}><td>{controlLabelByCode[c.code]}</td><td><ControlStatusBadge status={c.status}/></td>
+            <td>{c.message}{c.status==="FAIL" && <small className="block">Empêche la préparation des justifications et la génération du pack.</small>}</td><td>{c.status==="FAIL" && <button type="button"
+              onClick={()=>onCorrect(c.code==="LATEST_VALID_BALANCE_IMPORT_PRESENT"?"import":"mapping")}>Ouvrir {c.code==="LATEST_VALID_BALANCE_IMPORT_PRESENT"?"l’import":"le mapping"}</button>}</td></tr>)}</tbody>
+        </table></div>
+        {!visible.length && <p>Aucun contrôle en échec.</p>}
       </ControlsBlock>
 
       <ControlsBlock title="Prochaine action">
@@ -3286,7 +3020,7 @@ function ControlsNominalBlocks({ controls }: { controls: ClosingControlsSummary 
             </p>
             <dl className="grid gap-3 md:grid-cols-2">
               <MetricItem label="action possible" value={controls.nextAction.actionable ? "oui" : "non"} />
-              <MetricItem label="cible technique" mono value={controls.nextAction.path} />
+
             </dl>
           </div>
         )}
@@ -3334,7 +3068,8 @@ function ControlsNominalBlocks({ controls }: { controls: ClosingControlsSummary 
   );
 }
 
-function FinancialSummaryNominalBlocks({ summary }: { summary: FinancialSummaryPreview }) {
+function FinancialSummaryNominalBlocks({ summary,currency }: { summary: FinancialSummaryPreview;currency:string|null }) {
+  const money=(v:string)=>formatFinancialAmount(v,currency);
   const previewStateLabel =
     summary.statementState === "NO_DATA"
       ? "aucune donnee"
@@ -3403,17 +3138,17 @@ function FinancialSummaryNominalBlocks({ summary }: { summary: FinancialSummaryP
             },
             {
               label: "Impact non mappe debit",
-              value: formatFinancialAmount(summary.unmappedBalanceImpact.debitTotal),
+              value: money(summary.unmappedBalanceImpact.debitTotal),
               align: "right"
             },
             {
               label: "Impact non mappe credit",
-              value: formatFinancialAmount(summary.unmappedBalanceImpact.creditTotal),
+              value: money(summary.unmappedBalanceImpact.creditTotal),
               align: "right"
             },
             {
               label: "Impact non mappe net",
-              value: formatFinancialAmount(summary.unmappedBalanceImpact.netDebitMinusCredit),
+              value: money(summary.unmappedBalanceImpact.netDebitMinusCredit),
               align: "right"
             }
           ]}
@@ -3428,26 +3163,26 @@ function FinancialSummaryNominalBlocks({ summary }: { summary: FinancialSummaryP
         <ControlsBlock title="Bilan synthetique">
           <FinancialRows
             rows={[
-              { label: "Actifs", value: formatFinancialAmount(summary.balanceSheetSummary.assets) },
+              { label: "Actifs", value: money(summary.balanceSheetSummary.assets) },
               {
                 label: "Passifs",
-                value: formatFinancialAmount(summary.balanceSheetSummary.liabilities)
+                value: money(summary.balanceSheetSummary.liabilities)
               },
               {
                 label: "Capitaux propres",
-                value: formatFinancialAmount(summary.balanceSheetSummary.equity)
+                value: money(summary.balanceSheetSummary.equity)
               },
               {
                 label: "Resultat de la periode",
-                value: formatFinancialAmount(summary.balanceSheetSummary.currentPeriodResult)
+                value: money(summary.balanceSheetSummary.currentPeriodResult)
               },
               {
                 label: "Total actifs",
-                value: formatFinancialAmount(summary.balanceSheetSummary.totalAssets)
+                value: money(summary.balanceSheetSummary.totalAssets)
               },
               {
                 label: "Total passifs et capitaux propres",
-                value: formatFinancialAmount(summary.balanceSheetSummary.totalLiabilitiesAndEquity)
+                value: money(summary.balanceSheetSummary.totalLiabilitiesAndEquity)
               }
             ]}
           />
@@ -3470,15 +3205,15 @@ function FinancialSummaryNominalBlocks({ summary }: { summary: FinancialSummaryP
             rows={[
               {
                 label: "Produits",
-                value: formatFinancialAmount(summary.incomeStatementSummary.revenue)
+                value: money(summary.incomeStatementSummary.revenue)
               },
               {
                 label: "Charges",
-                value: formatFinancialAmount(summary.incomeStatementSummary.expenses)
+                value: money(summary.incomeStatementSummary.expenses)
               },
               {
                 label: "Resultat net",
-                value: formatFinancialAmount(summary.incomeStatementSummary.netResult)
+                value: money(summary.incomeStatementSummary.netResult)
               }
             ]}
           />
@@ -3496,10 +3231,13 @@ function FinancialSummaryNominalBlocks({ summary }: { summary: FinancialSummaryP
 }
 
 function FinancialStatementsStructuredNominalBlocks({
-  financialStatements
+  financialStatements, statement, sources
 }: {
+  statement:"balance"|"income"|"annex"; sources:SourceNavigation;
   financialStatements: StructuredFinancialStatementsPreview;
 }) {
+
+  const money = (value:string) => formatFinancialAmount(value,financialStatements.comparison?.current.currency??null);
   const previewStateLabel =
     financialStatements.statementState === "NO_DATA"
       ? "aucune donnee"
@@ -3580,33 +3318,33 @@ function FinancialStatementsStructuredNominalBlocks({
 
       {financialStatements.statementState === "PREVIEW_READY" ? (
         <>
-          <ControlsBlock title="Bilan structure">
-            <StructuredStatementGroupList groups={financialStatements.balanceSheet.groups} />
+          <div hidden={statement !== "balance"}><ControlsBlock title="Bilan structure">
+            <StatementSourcePanel sources={sources} version={financialStatements.latestImportVersion} folder={financialStatements.closingFolderId} view="balance" taxonomy={financialStatements.taxonomyVersion} revisions={financialStatements.presentationRevisions} comparison={financialStatements.comparison} groups={financialStatements.balanceSheet.groups} />
             <FinancialRows
               rows={[
                 {
                   label: "Total actifs",
-                  value: formatFinancialAmount(financialStatements.balanceSheet.totals.totalAssets)
+                  value: money(financialStatements.balanceSheet.totals.totalAssets)
                 },
                 {
                   label: "Total passifs",
-                  value: formatFinancialAmount(
+                  value: money(
                     financialStatements.balanceSheet.totals.totalLiabilities
                   )
                 },
                 {
                   label: "Total capitaux propres",
-                  value: formatFinancialAmount(financialStatements.balanceSheet.totals.totalEquity)
+                  value: money(financialStatements.balanceSheet.totals.totalEquity)
                 },
                 {
                   label: "Resultat de la periode",
-                  value: formatFinancialAmount(
+                  value: money(
                     financialStatements.balanceSheet.totals.currentPeriodResult
                   )
                 },
                 {
                   label: "Total passifs et capitaux propres",
-                  value: formatFinancialAmount(
+                  value: money(
                     financialStatements.balanceSheet.totals.totalLiabilitiesAndEquity
                   )
                 }
@@ -3623,25 +3361,25 @@ function FinancialStatementsStructuredNominalBlocks({
             />
           </ControlsBlock>
 
-          <ControlsBlock title="Compte de resultat structure">
-            <StructuredStatementGroupList groups={financialStatements.incomeStatement.groups} />
+          </div><div hidden={statement !== "income"}><ControlsBlock title="Compte de resultat structure">
+            <StatementSourcePanel sources={sources} version={financialStatements.latestImportVersion} folder={financialStatements.closingFolderId} view="income" taxonomy={financialStatements.taxonomyVersion} revisions={financialStatements.presentationRevisions} comparison={financialStatements.comparison} groups={financialStatements.incomeStatement.groups} />
             <FinancialRows
               rows={[
                 {
                   label: "Total produits",
-                  value: formatFinancialAmount(
+                  value: money(
                     financialStatements.incomeStatement.totals.totalRevenue
                   )
                 },
                 {
                   label: "Total charges",
-                  value: formatFinancialAmount(
+                  value: money(
                     financialStatements.incomeStatement.totals.totalExpenses
                   )
                 },
                 {
                   label: "Resultat net",
-                  value: formatFinancialAmount(financialStatements.incomeStatement.totals.netResult)
+                  value: money(financialStatements.incomeStatement.totals.netResult)
                 }
               ]}
             />
@@ -3652,69 +3390,10 @@ function FinancialStatementsStructuredNominalBlocks({
                 `resultat net : ${financialStatements.incomeStatement.totals.netResult}`
               ]}
             />
-          </ControlsBlock>
+          </ControlsBlock></div>
         </>
       ) : null}
     </div>
-  );
-}
-
-function StructuredStatementGroupList({
-  groups
-}: {
-  groups: ReadonlyArray<{
-    code: string;
-    label: string;
-    total: string;
-    breakdowns: ReadonlyArray<{
-      code: string;
-      label: string;
-      breakdownType: string;
-      total: string;
-    }>;
-  }>;
-}) {
-  return (
-    <ul className="grid gap-4">
-      {groups.map((group) => (
-        <li key={group.code}>
-          <article className="rounded-lg border bg-background/80 p-4">
-            <div className="grid gap-4">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="break-words text-sm font-semibold text-foreground">
-                    {group.label}
-                  </p>
-                  <p className="mt-1 break-all text-xs text-muted-foreground">
-                    Reference technique {group.code}
-                  </p>
-                </div>
-                <p className="text-right text-sm font-semibold tabular-nums text-foreground">
-                  {formatFinancialAmount(group.total)}
-                </p>
-              </div>
-              {group.breakdowns.length > 0 ? (
-                <FinancialRows
-                  rows={group.breakdowns.map((breakdown) => ({
-                    code: breakdown.code,
-                    label: breakdown.label,
-                    value: formatFinancialAmount(breakdown.total)
-                  }))}
-                />
-              ) : (
-                <InlineReviewState text="Aucun detail disponible pour ce groupe." />
-              )}
-              <LegacyTextCompatibility
-                lines={[
-                  `total groupe : ${group.total}`,
-                  ...group.breakdowns.map((breakdown) => `${breakdown.label} : ${breakdown.total}`)
-                ]}
-              />
-            </div>
-          </article>
-        </li>
-      ))}
-    </ul>
   );
 }
 
@@ -3873,7 +3552,7 @@ function ControlStatusBadge({ status }: { status: ControlStatus }) {
     <span
       className={`inline-flex items-center rounded-full border px-3 py-1 text-sm font-semibold ${className}`}
     >
-      {controlStatusLabelByCode[status]}
+      {status === "FAIL" ? "✕ Bloquant" : status === "PASS" ? "✓ Conforme" : "ⓘ Information"}<span className="sr-only"> · {controlStatusLabelByCode[status]}</span>
     </span>
   );
 }
@@ -3920,51 +3599,24 @@ function hasActiveTenant(state: EntrypointRouteState): state is EntrypointListSt
   return "activeTenant" in state;
 }
 
-function canImportBalance(state: Extract<ClosingRouteState, { kind: "closing_ready" }>) {
-  const importBlocked =
-    state.closingFolder.status === "ARCHIVED" || state.importState.kind === "conflict_archived";
-
-  if (importBlocked || state.importState.kind === "uploading") {
-    return false;
-  }
-
-  if (state.selectedImportFile === null) {
-    return false;
-  }
-
-  return hasCsvFileExtension(state.selectedImportFile.name);
-}
-
 function formatImportBalanceIntro(state: BalanceImportHistoryPanelState) {
   if (state.kind === "ready") {
     if (state.diff.previousVersion === null) {
-      return "Import courant et historique disponibles. La comparaison N/N-1 apparaitra apres un nouvel import.";
+      return "Import courant et historique disponibles. La comparaison des versions d’import apparaitra apres un nouvel import.";
     }
 
-    return "Import courant, historique et comparaison N/N-1 disponibles pour une revue rapide.";
+    return "Import courant, historique et comparaison des versions d’import disponibles pour une revue rapide.";
   }
 
   if (state.kind === "empty") {
-    return "Aucun import balance historise. La comparaison N/N-1 apparaitra apres un nouvel import.";
+    return "Aucun import balance historise. La comparaison des versions d’import apparaitra apres un nouvel import.";
   }
 
   if (state.kind === "diff_error" || state.kind === "diff_invalid_payload") {
-    return "Import courant et historique disponibles. La comparaison N/N-1 doit etre verifiee avant revue.";
+    return "Import courant et historique disponibles. La comparaison des versions d’import doit etre verifiee avant revue.";
   }
 
   return "Import courant et historique en cours de verification.";
-}
-
-function getSingleSelectedFile(files: FileList | null) {
-  if (files === null || files.length !== 1) {
-    return null;
-  }
-
-  return files[0] ?? null;
-}
-
-function hasCsvFileExtension(fileName: string) {
-  return fileName.toLowerCase().endsWith(".csv");
 }
 
 function canWriteManualMapping(state: Extract<ClosingRouteState, { kind: "closing_ready" }>) {
@@ -4028,10 +3680,6 @@ function createManualMappingSelectedTargets(projection: ManualMappingProjection)
   ) as Record<string, string | undefined>;
 }
 
-function createTargetByCode(projection: ManualMappingProjection) {
-  return new Map(projection.targets.map((target) => [target.code, target]));
-}
-
 function getSelectableTargetCodes(projection: ManualMappingProjection) {
   return new Set(
     projection.targets.filter((target) => target.selectable).map((target) => target.code)
@@ -4066,7 +3714,7 @@ function mapUploadResultToImportState(
   }
 
   if (importState.kind === "conflict_archived") {
-    return { kind: "conflict_archived" };
+    return { kind: "preview_conflict" };
   }
 
   if (importState.kind === "server_error") {
@@ -4369,10 +4017,12 @@ function SessionBoundary({ coordinator, closing = false }: {
   const snapshot = useSyncExternalStore(coordinator.subscribe, coordinator.getSnapshot);
   const location = useLocation();
   const navigate = useNavigate();
+  const blocker=useBlocker(({currentLocation,nextLocation})=>currentLocation.pathname!==nextLocation.pathname && !mayLeaveWorkspace());
+  useEffect(()=>{if(blocker.state==="blocked")blocker.reset();},[blocker]);
   const statusRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
-    coordinator.setReturnPath(`${location.pathname}${location.search}${location.hash}`);
+    coordinator.setReturnPath(location.search || !workbenchPanels.some(panel => panel.href === location.hash) ? `${location.pathname}${location.search}${location.hash}` : location.pathname);
   }, [coordinator, location.pathname, location.search, location.hash]);
 
   useEffect(() => {
@@ -4394,17 +4044,19 @@ function SessionBoundary({ coordinator, closing = false }: {
   }
 
   const meState = snapshot.meState;
+  const memberships=meState && (meState.kind==="ready" || meState.kind==="tenant_context_required") ? meState.memberships : undefined;
+  const selector=memberships && (memberships.length>1 || meState?.kind==="tenant_context_required") && <label>Fiduciaire<select value={meState?.kind==="ready"?meState.activeTenant.tenantId:""} onChange={e=>{const next=e.target.value;if(!next || !mayLeaveWorkspace())return;void coordinator.chooseTenant(next).then(()=>navigate("/",{replace:true}));}}><option value="" disabled>Choisir une fiduciaire</option>{memberships.map(m=><option key={m.tenantId} value={m.tenantId}>{m.tenantName}</option>)}</select></label>;
   if ((snapshot.mode === "SESSION_READY" || snapshot.mode === "LEGACY_PROXY_TRANSITION") &&
       meState?.kind === "ready") {
-    const sessionActions = snapshot.mode === "SESSION_READY" ? (
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 border-t pt-3 text-sm">
-        <p className="min-w-0 break-words">
+    const sessionActions = snapshot.mode === "SESSION_READY" || selector ? (
+      <div className="actor-menu">
+        <details><summary title={meState.displayName ?? "Profil"}>{meState.displayName && <span className="actor-initials" aria-hidden="true">{meState.displayName.trim().split(/\s+/).slice(0,2).map(word=>word[0]).join("").toUpperCase()}</span>}{meState.displayName?.split(" ")[0] ?? "Profil"}</summary><p className="min-w-0 break-words">
           Session connectée{meState.displayName ? ` · ${meState.displayName}` : ""}
           {meState.effectiveRoles?.length ? ` · ${meState.effectiveRoles.join(", ")}` : ""}
-        </p>
-        <Button type="button" variant="outline" onClick={() => void coordinator.logout()}>
+        </p>{selector}</details>
+        {snapshot.mode==="SESSION_READY" && <Button type="button" variant="outline" onClick={() => {if(mayLeaveWorkspace())void coordinator.logout();}}>
           Déconnexion
-        </Button>
+        </Button>}
       </div>
     ) : null;
 
@@ -4440,9 +4092,9 @@ function SessionBoundary({ coordinator, closing = false }: {
       actionZone={<p className="text-sm text-muted-foreground">{busy ? "Veuillez patienter." : "Accès au dossier contrôlé par le serveur."}</p>}
     >
       <section className="panel grid min-w-0 gap-4 p-6" aria-busy={busy} aria-labelledby="session-status-title">
-        <h3 id="session-status-title" ref={statusRef} tabIndex={-1} className="text-xl font-semibold outline-offset-4">
+        <h2 id="session-status-title" ref={statusRef} tabIndex={-1} className="text-xl font-semibold outline-offset-4">
           {title}
-        </h3>
+        </h2>
         <div role="status" aria-live="polite">
           {busy ? <p>{closing ? "chargement du contexte dossier" : "chargement dossiers"}</p> : null}
           {snapshot.mode === "EXPIRED" ? <p>Votre session a expiré. Reconnectez-vous pour poursuivre.</p> : null}
@@ -4475,6 +4127,7 @@ function SessionBoundary({ coordinator, closing = false }: {
         {snapshot.mode === "EXPIRED" ? (
           <Button type="button" className="justify-self-start" onClick={() => void coordinator.retry()}>Se reconnecter</Button>
         ) : null}
+        {(snapshot.mode==="CONTEXT_REQUIRED" || legacy) && selector}
         {snapshot.mode === "CONTEXT_REQUIRED" ? (
           <Button type="button" variant="outline" className="justify-self-start" onClick={() => void coordinator.logout()}>Déconnexion</Button>
         ) : null}
