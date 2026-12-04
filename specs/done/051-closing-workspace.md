@@ -61,3 +61,16 @@ CLOSING_JDBC/1.2 a ensuite vérifié V27 sur le JAR E2864637… : relecture du r
 La revue du patch du 3 décembre a rouvert la qualification du parcours commun M3 et UX96. Le mandat local UX96-CORRECTIFS-20261204 couvre le maintien des brouillons, P37, P63, P88 et l’activation conjointe des capacités du dossier. Les campagnes précédentes conservent leurs objets et leurs résultats. Le FEP rapproche chaque preuve de l’artefact concerné.
 
 Une pièce peut modifier la base d’une note à reprendre pendant sa saisie. Le texte local et celui qui vient d’être relu restent consultables. La personne peut abandonner sa saisie ou l’enregistrer explicitement sur la nouvelle base. Une demande de correction sur une autre rubrique conserve son texte local. Le compte sélectionné héberge sa proposition. La recherche de la bibliothèque filtre directement les pièces. Une modification des propriétés du dossier archivé exige d’abord sa réouverture motivée.
+
+## Bilan de clôture
+
+La [PR 140](https://github.com/Qamrito-90/ritomer/pull/140) a livré l’espace de closing sur `main` au commit `c9acb0ef39878c9c35694cc9e45271e366b3ca0d`. Les 96 décisions de la [matrice archivée](051-decisions.json) ont le statut `VERIFIE` dans le périmètre local. La recette intégrée du 4 décembre 2026 a exercé les quatre parcours ci-dessous dans Chrome avec M3 simulé, sur données synthétiques et sur le même cluster PostgreSQL. Les 92 autres décisions conservent les preuves référencées dans la matrice.
+
+| Décision | Résultat observé |
+| --- | --- |
+| P40 · Décision et affectation | Une décision périmée a reçu un refus HTTP 409. Après accord comme après rejet, le compte 1000 est resté libre. Le préparateur l’a ensuite affecté explicitement. L’affectation a été relue après rechargement. |
+| P41 · Reprise de mission | Après navigation puis redémarrage du backend, la même mission en attente a été retrouvée avec sa proposition et sa révision 5, sans nouvel envoi. Sur une autre mission, le serveur a confirmé l’annulation demandée. |
+| P88 · Révision après remise | Le dossier archivé a conservé sa période après le refus du PATCH (409). Le préparateur s’est vu refuser la réouverture (403). Après réouverture motivée par l’administrateur et revue de la correction, le nouveau pack contenait la période corrigée. Le pack initial était toujours téléchargeable à l’identique. |
+| P95 · Reprise du travail et retrait d’accès | Le brouillon du journal a été retrouvé après rechargement. Le texte modifié d’une note « À reprendre » a été conservé après le dépôt du PDF, enregistré puis relu. Après retrait du droit, la lecture du dossier a reçu un 401, le dossier a disparu de l’écran et le navigateur n’a émis aucune mutation protégée. |
+
+La qualification porte sur la configuration locale et les rôles exercés. Le fournisseur réel était désactivé. La validation professionnelle en fiduciaire demeure ouverte. M4, le Mapping Assistant, est le prochain jalon à cadrer.

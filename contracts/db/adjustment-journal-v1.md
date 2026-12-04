@@ -1,4 +1,4 @@
-# Journal des ajustements d'exercice — contrat candidat
+# Journal des ajustements d'exercice
 
 Un brouillon appartient à une fiduciaire, un dossier et un exercice. Les versions de brouillon et la révision des écritures appliquées sont distinctes. Une édition emploie la révision attendue. La confirmation humaine porte sur le contenu exact du brouillon, la version importée, les soldes projetés et la révision du journal. Les montants sont décimaux.
 
