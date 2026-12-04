@@ -29,10 +29,11 @@ Le `pack final` actuel reste un export audit-ready non statutaire soumis à revu
 | `LOCAL_OR_SYNTHETIC_ONLY` | Fondation de session M1.1 locale A/B/C/D livrée ; D par la [PR #127](https://github.com/Qamrito-90/ritomer/pull/127), squash `3d1fad45cf930f446aba50d2e328958cfb1d812a`. Intégration synthétique prouvée le 03.10.2026 sur candidate-05 ; fixtures et simulation offline `mapping-suggestion-v2`. | 046 Done. Les preuves de M1.1 portent sur le parcours local avec données synthétiques. |
 | `QUALIFIED_NONPRODUCTION` | [047](../../specs/done/047-shared-oidc-session-v1.md) Done. La [PR #131](https://github.com/Qamrito-90/ritomer/pull/131) a livré la connexion Google et les sessions partagées sur Cloud Run et Cloud SQL. | B39 couvre deux tenants synthétiques en environnement interne. |
 | `LOCAL_OR_SYNTHETIC_ONLY` | M2 livré sur `main`. Après la qualification sur simulateur, le comptable a obtenu une suggestion réelle d’OpenAI Global pour le compte fictif 1000 et a gardé la décision d’affectation. [Bilan de M2](v1-plan.md#bilan-de-m2) | Un essai autorisé, désormais consommé. Accès réel désactivé par défaut. |
+| `LOCAL_OR_SYNTHETIC_ONLY` | La PR 140 a livré l’espace de closing. Les 96 décisions UX ont été vérifiées localement. [Bilan UX96](../../specs/done/051-closing-workspace.md#bilan-de-clôture) | Données synthétiques et M3 simulé. La validation professionnelle en fiduciaire reste ouverte. |
 | `DOCUMENTED_NOT_IMPLEMENTED` | Cible de production Cloud Run/Cloud SQL, passerelle et suivi des coûts IA généralisés, MCP client/serveur et préparation design-partner. | La documentation ne vaut ni runtime, ni autorisation, ni preuve d'exploitation. |
 | `NOT_STARTED` | Site public, bêta externe, support et production opérable. | Aucun de ces sujets n'est livré ou engagé par M0. |
 
-M3 est terminé sur le dossier synthétique de M2. La [spec 050](../../specs/done/050-m3-agent-missions-v1.md) est archivée et aucune spec n’est active. Le prochain jalon à cadrer est M4, le Mapping Assistant.
+M3 est terminé sur le dossier synthétique de M2. Les specs [050](../../specs/done/050-m3-agent-missions-v1.md) et [051](../../specs/done/051-closing-workspace.md) sont archivées. Aucune spec n’est active. Le prochain jalon à cadrer est M4, le Mapping Assistant.
 
 ## 3. Séquence canonique
 

@@ -1417,3 +1417,5 @@ L’option `ritomer.closing-missions.enabled` associe les missions au journal su
 | Migrations | V1–V27 dans `public.flyway_schema_history`, avec V12 des missions |
 
 La campagne locale lie le JAR, le superviseur, les pilotes et les sources d’interface à leurs empreintes. Les contrôles vérifient l’identité des processus, la saisie humaine, le redémarrage de la JVM sur le même cluster et les bornes du nettoyage. Chaque exécution sensible relève de son record exact.
+
+Le 4 décembre 2026, la recette locale a retrouvé la mission après redémarrage sur le même cluster (migrations V1 à V27). L’affectation humaine, le journal, la note après dépôt et la conservation du pack initial après réouverture ont été vérifiés sur données synthétiques avec le simulateur M3. À la fin, les quatre ports étaient libres et les répertoires privés de la campagne avaient été supprimés. [Bilan de la spec 051](../specs/done/051-closing-workspace.md#bilan-de-clôture)

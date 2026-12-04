@@ -89,6 +89,6 @@ V23 transforme chaque document préexistant en original de version 1 dans son do
 Le dossier sérialise les mutations. Le serveur contrôle les rôles, la révision attendue et la commande idempotente. La détection de doublons utilise l’empreinte dans le dossier. L’utilisateur peut réutiliser un original, ou confirmer une copie distincte. Le manifeste du nouveau pack identifie chaque occurrence par justification et conserve un seul binaire par UUID de version.
 
 
-## Bibliothèque du candidat 051
+## Bibliothèque de pièces du dossier
 
 V23 conserve par fiduciaire et dossier une série, ses versions binaires immuables et leurs rattachements aux justifications. La révision attendue et l’identité de commande protègent le dépôt, le remplacement, le déplacement et le retrait. Le serveur compare les empreintes SHA-256. L’original d’une version antérieure reste lisible sous les droits du dossier.
