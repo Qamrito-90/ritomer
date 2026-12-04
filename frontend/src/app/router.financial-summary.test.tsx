@@ -361,7 +361,7 @@ function primeNominalRoute(
 }
 
 async function waitForNominalShell() {
-  expect(await screen.findByText("Dossier courant")).toBeInTheDocument();
+  expect(await screen.findByRole("main", { name: "Dossier courant" })).toBeInTheDocument();
   expect(await screen.findByText("Import balance")).toBeInTheDocument();
   expect(await screen.findByText("Mapping manuel")).toBeInTheDocument();
   expect(await screen.findByText("Etat de preparation")).toBeInTheDocument();
@@ -373,7 +373,7 @@ async function waitForNominalShell() {
   expect(await screen.findByText("Annexe minimale")).toBeInTheDocument();
 
   const user = userEvent.setup();
-  await user.click(screen.getByRole("tab", { name: "Previsualisations" }));
+  await user.click(screen.getByRole("tab", { name: "États" }));
 }
 
 function getRequestPaths(fetchMock: ReturnType<typeof vi.fn>) {
@@ -393,7 +393,7 @@ function expectNoForbiddenPaths(paths: string[]) {
 }
 
 function expectExistingBlocksVisible() {
-  expect(screen.getByText("Dossier courant")).toBeInTheDocument();
+  expect(screen.getByRole("main", { name: "Dossier courant" })).toBeInTheDocument();
   expect(screen.getByText("Import balance")).toBeInTheDocument();
   expect(screen.getByText("Mapping manuel")).toBeInTheDocument();
   expect(screen.getByText("Etat de preparation")).toBeInTheDocument();
@@ -647,8 +647,8 @@ describe("router financial summary", () => {
     expect(summary.getByText("Produits")).toBeInTheDocument();
     expect(summary.getByText("Charges")).toBeInTheDocument();
     expect(summary.getByText("Resultat net")).toBeInTheDocument();
-    expect(summary.getAllByText("CHF 175.00").length).toBeGreaterThanOrEqual(3);
-    expect(summary.getAllByText("CHF 100.00").length).toBeGreaterThanOrEqual(2);
+    expect(summary.getAllByText("175.00").length).toBeGreaterThanOrEqual(3);
+    expect(summary.getAllByText("100.00").length).toBeGreaterThanOrEqual(2);
     expect(
       screen.queryByText(FINANCIAL_SUMMARY_PREVIEW_PARTIAL.nextAction.path)
     ).not.toBeInTheDocument();
@@ -685,8 +685,8 @@ describe("router financial summary", () => {
     expect(summary.getByText("Impact non mappe debit")).toBeInTheDocument();
     expect(summary.getByText("Impact non mappe credit")).toBeInTheDocument();
     expect(summary.getByText("Impact non mappe net")).toBeInTheDocument();
-    expect(summary.getAllByText("CHF 0.00").length).toBeGreaterThanOrEqual(5);
-    expect(summary.getAllByText("CHF 175.00").length).toBeGreaterThanOrEqual(3);
+    expect(summary.getAllByText("0.00").length).toBeGreaterThanOrEqual(5);
+    expect(summary.getAllByText("175.00").length).toBeGreaterThanOrEqual(3);
     expect(summary.getByRole("heading", { name: "Bilan synthetique" })).toBeInTheDocument();
     expect(
       summary.getByRole("heading", { name: "Compte de resultat synthetique" })

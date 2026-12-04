@@ -9,10 +9,14 @@ import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Service
 import org.springframework.web.bind.annotation.ResponseStatus
 
+data class NextPeriodCreated(val tenantId:UUID,val sourceId:UUID,val targetId:UUID)
+
 data class ClosingFolderAccessView(
   val id: UUID,
   val tenantId: UUID,
-  val status: ClosingFolderAccessStatus
+  val status: ClosingFolderAccessStatus,
+  val periodStartOn: java.time.LocalDate? = null,
+  val periodEndOn: java.time.LocalDate? = null
 )
 
 enum class ClosingFolderAccessStatus {
@@ -60,7 +64,7 @@ class JdbcClosingFolderAccess(
         """
         select id,
                tenant_id,
-               status
+               status, period_start_on, period_end_on
         from closing_folder
         where id = :id
           and tenant_id = :tenantId
@@ -84,7 +88,9 @@ class JdbcClosingFolderAccess(
       ClosingFolderAccessView(
         id = rs.getObject("id", UUID::class.java),
         tenantId = rs.getObject("tenant_id", UUID::class.java),
-        status = ClosingFolderAccessStatus.fromCode(rs.getString("status"))
+        status = ClosingFolderAccessStatus.fromCode(rs.getString("status")),
+        periodStartOn = rs.getObject("period_start_on", java.time.LocalDate::class.java),
+        periodEndOn = rs.getObject("period_end_on", java.time.LocalDate::class.java)
       )
     }
   }

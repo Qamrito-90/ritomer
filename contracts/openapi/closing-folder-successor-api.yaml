@@ -1,0 +1,124 @@
+openapi: 3.1.1
+info:
+  title: Exercices liés
+  version: 0.1.0-candidate
+paths:
+  /api/closing-folders/{folder}/successor:
+    get:
+      operationId: previewClosingSuccessor
+      parameters:
+        - {in: header, name: X-Tenant-Id, required: true, schema: {type: string, format: uuid}}
+        - {in: path, name: folder, required: true, schema: {type: string, format: uuid}}
+      security:
+        - cookieSession: []
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Résultat pour le contexte authentifié.
+          content: {application/json: {schema: { $ref: "#/components/schemas/Preview" }}}
+        '400': {description: 'INVALID_TENANT_HEADER, AMBIGUOUS_CREDENTIALS or REQUEST_REJECTED.'}
+        '401': {description: 'Authentication required or SESSION_EXPIRED.'}
+        '403': {description: 'ACCESS_DENIED, ACCESS_REVOKED or CSRF_REJECTED.'}
+        '404': {description: 'Objet inconnu dans le périmètre autorisé.'}
+        '409': {description: 'Conflit de version, droits métier ou intention.'}
+    post:
+      operationId: createClosingSuccessor
+      parameters:
+        - {in: header, name: X-Tenant-Id, required: true, schema: {type: string, format: uuid}}
+        - {in: path, name: folder, required: true, schema: {type: string, format: uuid}}
+      security:
+        - cookieSession: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content: {application/json: {schema: { $ref: "#/components/schemas/Command" }}}
+      responses:
+        '200':
+          description: Résultat pour le contexte authentifié.
+          content: {application/json: {schema: { $ref: "#/components/schemas/Link" }}}
+        '400': {description: 'INVALID_TENANT_HEADER, AMBIGUOUS_CREDENTIALS or REQUEST_REJECTED.'}
+        '401': {description: 'Authentication required or SESSION_EXPIRED.'}
+        '403': {description: 'ACCESS_DENIED, ACCESS_REVOKED or CSRF_REJECTED.'}
+        '404': {description: 'Objet inconnu dans le périmètre autorisé.'}
+        '409': {description: 'Conflit de version, droits métier ou intention.'}
+  /api/closing-folders/{folder}/successor/mapping-proposals:
+    get:
+      operationId: readPriorPeriodProposals
+      parameters:
+        - {in: header, name: X-Tenant-Id, required: true, schema: {type: string, format: uuid}}
+        - {in: path, name: folder, required: true, schema: {type: string, format: uuid}}
+      security:
+        - cookieSession: []
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Résultat pour le contexte authentifié.
+          content: {application/json: {schema: { $ref: "#/components/schemas/Proposals" }}}
+        '400': {description: 'INVALID_TENANT_HEADER, AMBIGUOUS_CREDENTIALS or REQUEST_REJECTED.'}
+        '401': {description: 'Authentication required or SESSION_EXPIRED.'}
+        '403': {description: 'ACCESS_DENIED, ACCESS_REVOKED or CSRF_REJECTED.'}
+        '404': {description: 'Objet inconnu dans le périmètre autorisé.'}
+        '409': {description: 'Conflit de version, droits métier ou intention.'}
+components:
+  securitySchemes:
+    cookieSession: { type: apiKey, in: cookie, name: __Host-ritomer-session }
+    csrfToken: { type: apiKey, in: header, name: X-CSRF-TOKEN }
+    bearerAuth: { type: http, scheme: bearer }
+  schemas:
+    Command:
+      type: object
+      required: [commandId, sourceUpdatedAt, name, start, end]
+      properties:
+        commandId: {type: string, format: uuid}
+        sourceUpdatedAt: {type: string, format: date-time}
+        name: {type: string, minLength: 1, maxLength: 200}
+        externalRef: {type: [string, 'null'], maxLength: 200}
+        start: {type: string, format: date}
+        end: {type: string, format: date}
+    Link:
+      type: object
+      required: [source, target, actor, createdAt, intent]
+      properties:
+        source: {type: string, format: uuid}
+        target: {type: string, format: uuid}
+        actor: {type: string, format: uuid}
+        createdAt: {type: string, format: date-time}
+        intent: {$ref: '#/components/schemas/Command'}
+    Preview:
+      type: object
+      required: [source, sourceUpdatedAt, name, start, end, links]
+      properties:
+        source: {type: string, format: uuid}
+        sourceUpdatedAt: {type: string, format: date-time}
+        name: {type: string}
+        externalRef: {type: [string, 'null']}
+        start: {type: string, format: date}
+        end: {type: string, format: date}
+        links: {type: array, items: {$ref: '#/components/schemas/Link'}}
+    PriorAssignment:
+      type: object
+      required: [accountCode, targetCode, sourceImportVersion, sourceTaxonomyVersion]
+      properties:
+        accountCode: {type: string}
+        targetCode: {type: string}
+        sourceImportVersion: {type: integer}
+        sourceTaxonomyVersion: {type: integer}
+    Proposals:
+      type: object
+      required: [folder, taxonomyVersion, proposals]
+      properties:
+        folder: {type: string, format: uuid}
+        source: {type: [string, 'null'], format: uuid}
+        importVersion: {type: [integer, 'null']}
+        taxonomyVersion: {type: integer}
+        proposals:
+          type: array
+          items:
+            type: object
+            required: [prior, selectable, deprecated]
+            properties:
+              prior: {$ref: '#/components/schemas/PriorAssignment'}
+              expectedTarget: {type: [string, 'null']}
+              selectable: {type: boolean}
+              deprecated: {type: boolean}

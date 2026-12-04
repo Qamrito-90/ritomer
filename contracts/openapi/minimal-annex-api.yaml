@@ -383,6 +383,7 @@ components:
           type: string
           enum: [STRUCTURED_PREVIEW]
         latestImportVersion: { type: integer, minimum: 1 }
+        comparison: { $ref: "./financial-statements-structured-api.yaml#/components/schemas/StatementComparison" }
         taxonomyVersion: { type: integer, minimum: 1 }
         balanceSheet:
           $ref: "#/components/schemas/StructuredBalanceSheet"

@@ -229,7 +229,8 @@ data class MinimalAnnexFinancialStatementsResponse(
   val latestImportVersion: Int,
   val taxonomyVersion: Int,
   val balanceSheet: StructuredBalanceSheetReadModel,
-  val incomeStatement: StructuredIncomeStatementReadModel
+  val incomeStatement: StructuredIncomeStatementReadModel,
+  @get:com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) val comparison: ch.qamwaq.ritomer.financials.access.StatementComparison? = null
 )
 
 data class MinimalAnnexWorkpaperResponse(
@@ -338,7 +339,8 @@ private fun MinimalAnnexFinancialStatements.toResponse(): MinimalAnnexFinancialS
     latestImportVersion = latestImportVersion,
     taxonomyVersion = taxonomyVersion,
     balanceSheet = balanceSheet,
-    incomeStatement = incomeStatement
+    incomeStatement = incomeStatement,
+    comparison = comparison
   )
 
 private fun MinimalAnnexWorkpaper.toResponse(): MinimalAnnexWorkpaperResponse =

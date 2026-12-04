@@ -1,0 +1,361 @@
+openapi: 3.1.1
+info:
+  title: Journal des ajustements du dossier
+  version: 0.1.0-candidate
+  description: Brouillons et simulations disponibles sous activation locale du journal.
+paths:
+  /api/closing-folders/{folder}/adjustment-journal:
+    get:
+      parameters:
+        - { $ref: '#/components/parameters/Folder' }
+        - { $ref: '#/components/parameters/Tenant' }
+      security:
+        - cookieSession: []
+        - bearerAuth: []
+      operationId: listAdjustmentDrafts
+      responses:
+        '400':
+          description: Invalid input, INVALID_TENANT_HEADER, AMBIGUOUS_CREDENTIALS or REQUEST_REJECTED.
+        '401':
+          description: Authentication required or SESSION_EXPIRED.
+        '200':
+          description: Latest saved revision of each draft in this folder
+          content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/SavedDraft' } } } }
+        '403':
+          description: ACCESS_DENIED or ACCESS_REVOKED.
+        '404': { description: Unknown folder in this tenant or journal disabled }
+  /api/closing-folders/{folder}/adjustment-journal/drafts/{id}:
+    put:
+      parameters:
+        - { $ref: '#/components/parameters/Folder' }
+        - { $ref: '#/components/parameters/Tenant' }
+        - { $ref: '#/components/parameters/DraftId' }
+      operationId: saveAdjustmentDraft
+      security:
+        - cookieSession: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/DraftEdit' } } }
+      responses:
+        '401':
+          description: Authentication required or SESSION_EXPIRED.
+        '200':
+          description: Saved immutable revision or replay of the same command
+          content: { application/json: { schema: { $ref: '#/components/schemas/SavedDraft' } } }
+        '400':
+          description: Invalid input, INVALID_TENANT_HEADER, AMBIGUOUS_CREDENTIALS or REQUEST_REJECTED.
+        '403':
+          description: ACCESS_DENIED or ACCESS_REVOKED. Unsafe session commands can return CSRF_REJECTED.
+        '404': { description: Unknown folder or journal disabled }
+        '409': { description: Revision conflict, different command intent, changed import or archived folder }
+  /api/closing-folders/{folder}/adjustment-journal/drafts/{id}/preview:
+    get:
+      parameters:
+        - { $ref: '#/components/parameters/Folder' }
+        - { $ref: '#/components/parameters/Tenant' }
+        - { $ref: '#/components/parameters/DraftId' }
+        - { in: query, name: revision, required: true, schema: { type: integer, minimum: 1 } }
+      security:
+        - cookieSession: []
+        - bearerAuth: []
+      operationId: previewSavedAdjustment
+      responses:
+        '400':
+          description: Invalid input, INVALID_TENANT_HEADER, AMBIGUOUS_CREDENTIALS or REQUEST_REJECTED.
+        '403':
+          description: ACCESS_DENIED or ACCESS_REVOKED.
+        '404': { description: Unknown folder or draft in the active tenant }
+        '401':
+          description: Authentication required or SESSION_EXPIRED.
+        '200':
+          description: Exact account deltas on the specified current basis
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [basis, impacts]
+                properties:
+                  basis: { $ref: '#/components/schemas/AdjustmentBasis' }
+                  impacts:
+                    type: array
+                    items:
+                      type: object
+                      required: [accountCode, current, movement, projected]
+                      properties: { accountCode: { type: string }, current: { type: string }, movement: { type: string }, projected: { type: string } }
+        '409': { description: Stale revision or balance }
+        '422': { description: Draft incomplete or unbalanced }
+  /api/closing-folders/{folder}/adjustment-journal/history:
+    get:
+      operationId: listJournalPostings
+      parameters:
+        - { $ref: "#/components/parameters/Folder" }
+        - { $ref: "#/components/parameters/Tenant" }
+      security:
+        - cookieSession: []
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Résultat sur la base du dossier.
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Posting" } } } }
+        '400': { description: "INVALID_TENANT_HEADER, AMBIGUOUS_CREDENTIALS or REQUEST_REJECTED." }
+        '401': { description: Authentication required or SESSION_EXPIRED. }
+        '403': { description: "ACCESS_DENIED, ACCESS_REVOKED or CSRF_REJECTED." }
+        '404': { description: Dossier ou capacité indisponible. }
+        '409': { description: Base périmée ou intention différente. }
+        '422': { description: Écriture incomplète ou déséquilibrée. }
+  /api/closing-folders/{folder}/adjustment-journal/preparation-basis:
+    get:
+      operationId: getPreparationBasis
+      parameters:
+        - { $ref: "#/components/parameters/Folder" }
+        - { $ref: "#/components/parameters/Tenant" }
+      security:
+        - cookieSession: []
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Résultat sur la base du dossier.
+          content: { application/json: { schema: { $ref: "#/components/schemas/PreparationState" } } }
+        '400': { description: "INVALID_TENANT_HEADER, AMBIGUOUS_CREDENTIALS or REQUEST_REJECTED." }
+        '401': { description: Authentication required or SESSION_EXPIRED. }
+        '403': { description: "ACCESS_DENIED, ACCESS_REVOKED or CSRF_REJECTED." }
+        '404': { description: Dossier ou capacité indisponible. }
+        '409': { description: Base périmée ou intention différente. }
+        '422': { description: Écriture incomplète ou déséquilibrée. }
+  /api/closing-folders/{folder}/adjustment-journal/postings/preview:
+    post:
+      operationId: previewPosting
+      parameters:
+        - { $ref: "#/components/parameters/Folder" }
+        - { $ref: "#/components/parameters/Tenant" }
+      security:
+        - cookieSession: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/PostingIntent" } } }
+      responses:
+        '200':
+          description: Résultat sur la base du dossier.
+          content: { application/json: { schema: { $ref: "#/components/schemas/PostingPreview" } } }
+        '400': { description: "INVALID_TENANT_HEADER, AMBIGUOUS_CREDENTIALS or REQUEST_REJECTED." }
+        '401': { description: Authentication required or SESSION_EXPIRED. }
+        '403': { description: "ACCESS_DENIED, ACCESS_REVOKED or CSRF_REJECTED." }
+        '404': { description: Dossier ou capacité indisponible. }
+        '409': { description: Base périmée ou intention différente. }
+        '422': { description: Écriture incomplète ou déséquilibrée. }
+  /api/closing-folders/{folder}/adjustment-journal/postings:
+    post:
+      operationId: confirmAdjustmentPosting
+      parameters:
+        - { $ref: "#/components/parameters/Folder" }
+        - { $ref: "#/components/parameters/Tenant" }
+      security:
+        - cookieSession: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/PostingCommand" } } }
+      responses:
+        '200':
+          description: Résultat sur la base du dossier.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Posting" } } }
+        '400': { description: "INVALID_TENANT_HEADER, AMBIGUOUS_CREDENTIALS or REQUEST_REJECTED." }
+        '401': { description: Authentication required or SESSION_EXPIRED. }
+        '403': { description: "ACCESS_DENIED, ACCESS_REVOKED or CSRF_REJECTED." }
+        '404': { description: Dossier ou capacité indisponible. }
+        '409': { description: Base périmée ou intention différente. }
+        '422': { description: Écriture incomplète ou déséquilibrée. }
+  /api/closing-folders/{folder}/adjustment-journal/preparations:
+    post:
+      operationId: declareJournalPreparation
+      parameters:
+        - { $ref: "#/components/parameters/Folder" }
+        - { $ref: "#/components/parameters/Tenant" }
+      security:
+        - cookieSession: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/PreparationCommand" } } }
+      responses:
+        '200':
+          description: Résultat sur la base du dossier.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Preparation" } } }
+        '400': { description: "INVALID_TENANT_HEADER, AMBIGUOUS_CREDENTIALS or REQUEST_REJECTED." }
+        '401': { description: Authentication required or SESSION_EXPIRED. }
+        '403': { description: "ACCESS_DENIED, ACCESS_REVOKED or CSRF_REJECTED." }
+        '404': { description: Dossier ou capacité indisponible. }
+        '409': { description: Base périmée ou intention différente. }
+        '422': { description: Écriture incomplète ou déséquilibrée. }
+  /api/closing-folders/{folder}/adjustment-journal/drafts/{id}/dispositions:
+    post:
+      operationId: discardAdjustmentDraft
+      parameters:
+        - { $ref: "#/components/parameters/Folder" }
+        - { $ref: "#/components/parameters/Tenant" }
+        - { $ref: "#/components/parameters/DraftId" }
+      security:
+        - cookieSession: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/DispositionCommand" } } }
+      responses:
+        '200':
+          description: Résultat sur la base du dossier.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Disposition" } } }
+        '400': { description: "INVALID_TENANT_HEADER, AMBIGUOUS_CREDENTIALS or REQUEST_REJECTED." }
+        '401': { description: Authentication required or SESSION_EXPIRED. }
+        '403': { description: "ACCESS_DENIED, ACCESS_REVOKED or CSRF_REJECTED." }
+        '404': { description: Dossier ou capacité indisponible. }
+        '409': { description: Base périmée ou intention différente. }
+        '422': { description: Écriture incomplète ou déséquilibrée. }
+components:
+  securitySchemes:
+    cookieSession: { type: apiKey, in: cookie, name: __Host-ritomer-session }
+    csrfToken: { type: apiKey, in: header, name: X-CSRF-TOKEN }
+    bearerAuth: { type: http, scheme: bearer }
+  parameters:
+    Folder: { in: path, name: folder, required: true, schema: { type: string, format: uuid } }
+    Tenant: { in: header, name: X-Tenant-Id, required: true, schema: { type: string, format: uuid } }
+    DraftId: { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+  schemas:
+    DraftEdit:
+      type: object
+      required: [commandId, expectedRevision, importVersion, date, description, lines]
+      properties:
+        commandId: { type: string, format: uuid }
+        expectedRevision: { type: integer, minimum: 0 }
+        importVersion: { type: integer, minimum: 1 }
+        date: { type: string, format: date }
+        replacementFor: { type: [string, "null"], format: uuid }
+        description: { type: string, maxLength: 500 }
+        lines: { type: array, minItems: 1, maxItems: 500, items: { $ref: '#/components/schemas/AdjustmentLine' } }
+    SavedDraft:
+      type: object
+      required: [commandId, draftId, revision, importVersion, authorId, savedAt, date, description, lines]
+      properties:
+        commandId: { type: string, format: uuid }
+        draftId: { type: string, format: uuid }
+        authorId: { type: string, format: uuid }
+        savedAt: { type: string, format: date-time }
+        revision: { type: integer, minimum: 1 }
+        importVersion: { type: integer, minimum: 1 }
+        date: { type: string, format: date }
+        replacementFor: { type: [string, "null"], format: uuid }
+        description: { type: string }
+        lines: { type: array, items: { $ref: '#/components/schemas/AdjustmentLine' } }
+    AdjustmentBasis:
+      type: object
+      additionalProperties: false
+      required: [importVersion, journalRevision]
+      properties:
+        importVersion: { type: integer, minimum: 1 }
+        journalRevision: { type: integer, minimum: 0 }
+    AdjustmentLine:
+      type: object
+      additionalProperties: false
+      required: [accountCode, debit, credit]
+      properties:
+        accountCode: { type: string, minLength: 1 }
+        debit: { type: string, pattern: '^[0-9]+([.][0-9]+)?$' }
+        credit: { type: string, pattern: '^[0-9]+([.][0-9]+)?$' }
+    AdjustmentDraft:
+      type: object
+      additionalProperties: false
+      required: [date, description, lines]
+      properties:
+        date: { type: string, format: date }
+        description: { type: string, minLength: 1 }
+        lines: { type: array, minItems: 2, items: { $ref: '#/components/schemas/AdjustmentLine' } }
+    ConfirmAdjustment:
+      type: object
+      additionalProperties: false
+      required: [commandId, draftId, draftRevision, basis, previewDigest]
+      properties:
+        commandId: { type: string, format: uuid }
+        draftId: { type: string, format: uuid }
+        draftRevision: { type: integer, minimum: 1 }
+        basis: { $ref: '#/components/schemas/AdjustmentBasis' }
+        previewDigest: { type: string, pattern: '^[a-f0-9]{64}$' }
+
+    PostingIntent:
+      type: object
+      required: [draftId, draftRevision, date, reason]
+      properties:
+        draftId: { type: string, format: uuid }
+        draftRevision: { type: integer, minimum: 1 }
+        originalId: { type: [string, "null"], format: uuid }
+        date: { type: string, format: date }
+        reason: { type: string, maxLength: 500 }
+    PostingCommand:
+      type: object
+      required: [commandId, previewHash, intent]
+      properties:
+        commandId: { type: string, format: uuid }
+        previewHash: { type: string, pattern: '^[a-f0-9]{64}$' }
+        intent: { $ref: '#/components/schemas/PostingIntent' }
+    PostingPreview:
+      type: object
+      required: [hash, preview]
+      properties:
+        hash: { type: string, pattern: '^[a-f0-9]{64}$' }
+        preview:
+          type: object
+          required: [basis, impacts]
+          properties:
+            basis: { $ref: '#/components/schemas/AdjustmentBasis' }
+            impacts: { type: array, items: { type: object, required: [accountCode,current,movement,projected], properties: { accountCode: {type: string}, current: {type: string}, movement: {type: string}, projected: {type: string} } } }
+    Posting:
+      type: object
+      required: [id,commandId,previewHash,importVersion,journalRevision,authorId,savedAt,intent,lines,kind]
+      properties:
+        id: { type: string, format: uuid }
+        commandId: { type: string, format: uuid }
+        previewHash: { type: string }
+        importVersion: { type: integer }
+        journalRevision: { type: integer, format: int64 }
+        authorId: { type: string, format: uuid }
+        savedAt: { type: string, format: date-time }
+        intent: { $ref: '#/components/schemas/PostingIntent' }
+        lines: { type: array, items: { $ref: '#/components/schemas/AdjustmentLine' } }
+        kind: { enum: [APPLY, REVERSAL] }
+    PreparationCommand:
+      type: object
+      required: [commandId,basisHash,noEntries,reason]
+      properties:
+        commandId: { type: string, format: uuid }
+        basisHash: { type: string }
+        noEntries: { type: boolean }
+        reason: { type: string, maxLength: 500 }
+    Preparation:
+      allOf:
+        - { $ref: '#/components/schemas/PreparationCommand' }
+        - type: object
+          required: [importVersion,authorId,savedAt]
+          properties:
+            importVersion: { type: integer }
+            authorId: { type: string, format: uuid }
+            savedAt: { type: string, format: date-time }
+    PreparationState:
+      type: object
+      required: [basis,dispositions]
+      properties:
+        basis: { type: object, required: [importVersion,hash,openDrafts], properties: { importVersion: {type: integer}, hash: {type: string}, openDrafts: { type: array, items: {type: string, format: uuid} } } }
+        dispositions: { type: array, items: { $ref: '#/components/schemas/Disposition' } }
+        last: { oneOf: [{ $ref: '#/components/schemas/Preparation' }, { type: "null" }] }
+    DispositionCommand:
+      type: object
+      required: [commandId,revision,importVersion,reason]
+      properties: { commandId: {type: string, format: uuid}, revision: {type: integer}, importVersion: {type: integer}, reason: {type: string, maxLength: 500} }
+    Disposition:
+      allOf:
+        - { $ref: '#/components/schemas/DispositionCommand' }
+        - { type: object, required: [actorId,draftId,savedAt], properties: { actorId: {type: string, format: uuid}, draftId: {type: string, format: uuid}, savedAt: {type: string, format: date-time} } }

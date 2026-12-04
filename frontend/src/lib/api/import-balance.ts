@@ -11,6 +11,8 @@ const createdBalanceImportSchema = z.object({
 const isoDateTimeStringSchema = z.string().refine((value) => !Number.isNaN(new Date(value).getTime()));
 
 const balanceImportVersionSchema = z.object({
+  importedByDisplayName:z.string().nullish(),importId:z.string().uuid().optional(),importedByUserId:z.string().uuid().optional(),
+  currency:z.string().nullish(),
   closingFolderId: z.string().uuid(),
   version: z.number().int().positive(),
   importedAt: isoDateTimeStringSchema,
@@ -27,6 +29,7 @@ const balanceImportDiffLineSchema = z.object({
 });
 
 const balanceImportDiffSchema = z.object({
+  currency:z.string().nullish(),previousCurrency:z.string().nullish(),
   version: z.number().int().positive(),
   previousVersion: z.number().int().positive().nullable(),
   added: z.array(balanceImportDiffLineSchema),
@@ -63,6 +66,48 @@ export type BalanceImportDiffLine = z.infer<typeof balanceImportDiffLineSchema>;
 export type BalanceImportDiff = z.infer<typeof balanceImportDiffSchema>;
 export type BalanceImportValidationError = z.infer<typeof balanceImportValidationErrorSchema>;
 export type BalanceImportBadRequest = z.infer<typeof balanceImportBadRequestSchema>;
+
+const previewSchema = z.object({
+  closingFolderId: z.string().uuid(),
+  baseVersion: z.number().int().nonnegative(),
+  currency:z.string().length(3).optional(),currencyBinding:z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  digest: z.string().regex(/^[a-f0-9]{64}$/),
+  totalDebit: z.string(),
+  totalCredit: z.string(),
+  lines: z.array(balanceImportDiffLineSchema).nonempty(),
+  diff: balanceImportDiffSchema
+});
+export type BalancePreview = z.infer<typeof previewSchema>;
+export type PreviewResult =
+  | { kind: "ready"; preview: BalancePreview }
+  | { kind: "error"; message: string; errors: BalanceImportValidationError[] };
+
+export async function previewBalanceImport(folder: string, tenant: ActiveTenant, file: File,currency?:string): Promise<PreviewResult> {
+  const form = new FormData();
+  form.append("file", file);
+  if(currency)form.append("currency",currency);
+  try {
+    const res = await requestJson(`/api/closing-folders/${encodeURIComponent(folder)}/imports/balance/preview`, {
+      method: "POST", headers: { "X-Tenant-Id": tenant.tenantId }, body: form
+    });
+    if (res.status === 400) {
+      const error = balanceImportBadRequestSchema.safeParse(await readJsonBody(res));
+      if (error.success) return { kind: "error", ...error.data };
+    }
+    if (res.status === 200) {
+      const preview = previewSchema.safeParse(await readJsonBody(res));
+      if (preview.success && preview.data.currency===currency && !!preview.data.currencyBinding===!!currency && preview.data.closingFolderId === folder &&
+          preview.data.diff.version === preview.data.baseVersion + 1 &&
+          (preview.data.diff.previousVersion ?? 0) === preview.data.baseVersion) {
+        return { kind: "ready", preview: preview.data };
+      }
+    }
+    const message = res.status === 403 ? "Accès refusé." : res.status === 409 ? "Dossier archivé." : "Aperçu indisponible.";
+    return { kind: "error", message, errors: [] };
+  } catch {
+    return { kind: "error", message: "Le service de précontrôle est indisponible.", errors: [] };
+  }
+}
 
 export type UploadBalanceImportState =
   | { kind: "created"; balanceImport: CreatedBalanceImportSummary }
@@ -103,10 +148,16 @@ export async function uploadBalanceImport(
   closingFolderId: string,
   activeTenant: ActiveTenant,
   file: File,
-  fetcher: Fetcher = fetch
+  fetcher: Fetcher = fetch,
+  preview?: Pick<BalancePreview, "baseVersion" | "digest" | "currency" | "currencyBinding">
 ): Promise<UploadBalanceImportState> {
   const formData = new FormData();
   formData.append("file", file);
+  if (preview) {
+    formData.append("expectedBase", String(preview.baseVersion));
+    formData.append("expectedDigest", preview.digest);
+    if(preview.currency && preview.currencyBinding){formData.append("currency",preview.currency);formData.append("currencyBinding",preview.currencyBinding);}
+  }
 
   try {
     const response = await requestJson(

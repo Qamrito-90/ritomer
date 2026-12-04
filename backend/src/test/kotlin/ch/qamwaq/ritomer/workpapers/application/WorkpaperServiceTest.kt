@@ -37,6 +37,22 @@ class WorkpaperServiceTest {
   private val closingFolderId = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb")
 
   @Test
+  fun `autosave never creates a draft or reopens a submitted note`() {
+    val anchor=currentAnchor("BS.ASSET.CURRENT_SECTION")
+    for (status in listOf(null, WorkpaperStatus.READY_FOR_REVIEW, WorkpaperStatus.CHANGES_REQUESTED, WorkpaperStatus.REVIEWED)) {
+      val existing=status?.let { persistedWorkpaper(anchorCode=anchor.code,anchorLabel=anchor.label,status=it) }
+      val repository=FakeWorkpaperRepository(listOfNotNull(existing))
+      val audit=RecordingAuditTrail()
+      val service=service(readyControls(),anchorProjection(anchor),repository,auditTrail=audit)
+      assertThatThrownBy { service.upsert(makerAccess(),closingFolderId,anchor.code,
+        WorkpaperUpsertCommand("Note modifiée",WorkpaperStatus.DRAFT,emptyList(),expectedStatus=WorkpaperStatus.DRAFT)) }
+        .isInstanceOf(WorkpaperConflictException::class.java)
+      assertThat(audit.commands).isEmpty()
+      assertThat(repository.workpapers.size).isEqualTo(if (existing==null) 0 else 1)
+    }
+  }
+
+  @Test
   fun `state machine allows only validated transitions`() {
     assertThat(WorkpaperStatusTransitions.isAllowedTransition(WorkpaperStatus.DRAFT, WorkpaperStatus.READY_FOR_REVIEW)).isTrue()
     assertThat(WorkpaperStatusTransitions.isAllowedTransition(WorkpaperStatus.READY_FOR_REVIEW, WorkpaperStatus.CHANGES_REQUESTED)).isTrue()
@@ -405,17 +421,53 @@ class WorkpaperServiceTest {
     assertThat(result.item.workpaper?.status).isEqualTo(WorkpaperStatus.REVIEWED)
   }
 
+  @Test
+  fun `does not infer historical equivalence when a dependency fingerprint is missing`() {
+    val id = java.util.UUID.randomUUID()
+    val record = WorkpaperBasisRecord(id, java.time.OffsetDateTime.now(), id, "REVIEWED", "strict-1", "10", 1, 2, "note", null, emptyList())
+    assertThat(record.covers("strict-1", null)).isTrue()
+    assertThat(record.covers("strict-2", "local")).isFalse()
+    assertThat(record.copy(dependencyHash = "local").covers("strict-2", null)).isFalse()
+    assertThat(record.copy(dependencyHash = "local").covers("strict-2", "local")).isTrue()
+    assertThat(record.copy(dependencyHash = "local").covers("strict-2", "amended")).isFalse()
+    assertThat(record.copy(decision = "CHANGES_REQUESTED", dependencyHash = "local").covers("strict-1", "local")).isFalse()
+  }
+
+  @Test
+  fun movingAnAccountPreservesTheOldNoteAndTheUnaffectedReview() {
+    val a = currentAnchor("BS.ASSET.A").copy(accountCodes = listOf("1000"), basisHash = "a-before", dependencyHash = "local-a")
+    val b = currentAnchor("BS.ASSET.B").copy(accountCodes = listOf("1100"), basisHash = "b-before", dependencyHash = "local-b")
+    val noteA = persistedWorkpaper(anchorCode = a.code, status = WorkpaperStatus.REVIEWED)
+    val noteB = persistedWorkpaper(anchorCode = b.code, status = WorkpaperStatus.REVIEWED).copy(id = UUID.randomUUID())
+    val repository = FakeWorkpaperRepository(listOf(noteA,noteB))
+    fun receipt(anchor: CurrentWorkpaperAnchor, note: Workpaper) = WorkpaperBasisRecord(
+      note.id, note.updatedAt, actorUserId, "REVIEWED", workpaperHash(anchor,note,emptyList())!!,
+      "0", 3, 2, note.noteText, null, emptyList(), workpaperHash(anchor,note,emptyList(),anchor.dependencyHash))
+    val basis = org.mockito.Mockito.mock(WorkpaperReviewBasis::class.java)
+    org.mockito.Mockito.`when`(basis.latest(tenantId,closingFolderId)).thenReturn(mapOf(noteA.id to receipt(a,noteA), noteB.id to receipt(b,noteB)))
+    val moved = a.copy(code = "BS.ASSET.C", basisHash = "c-now", dependencyHash = "local-c")
+    val view = service(readyControls(),anchorProjection(moved,b.copy(basisHash="b-next-import")),repository,reviewBasis=basis)
+      .getWorkpapers(readAccess(),closingFolderId)
+    assertThat(view.staleWorkpapers.single().anchorCode).isEqualTo(a.code)
+    assertThat(view.staleWorkpapers.single().workpaper?.noteText).isEqualTo(noteA.noteText)
+    assertThat(view.items.single { it.accountCodes.contains("1000") }.workpaper).isNull()
+    assertThat(view.items.single { it.anchorCode == b.code }.decisionOnCurrentBasis).isTrue()
+    assertThat(repository.findByAnchorCode(tenantId,closingFolderId,a.code)).isEqualTo(noteA)
+  }
+
   private fun service(
     controlsSnapshot: ClosingControlsSnapshot,
     anchorProjection: CurrentWorkpaperAnchorProjection,
     repository: FakeWorkpaperRepository,
     documentRepository: FakeDocumentRepository = FakeDocumentRepository(),
-    auditTrail: RecordingAuditTrail = RecordingAuditTrail()
+    auditTrail: RecordingAuditTrail = RecordingAuditTrail(),
+    reviewBasis: WorkpaperReviewBasis? = null
   ): WorkpaperService =
     WorkpaperService(
       controlsAccess = ControlsAccess { _, _ -> controlsSnapshot },
       workpaperAnchorAccess = WorkpaperAnchorAccess { _, _ -> anchorProjection },
       workpaperRepository = repository,
+      reviewBasis = reviewBasis,
       documentRepository = documentRepository,
       auditTrail = auditTrail,
       auditCorrelationContextProvider = AuditCorrelationContextProvider {

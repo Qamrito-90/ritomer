@@ -112,6 +112,8 @@ paths:
                 periodEndOn: { type: string, format: date }
                 externalRef: { type: string, nullable: true }
       responses:
+        "409":
+          description: The folder is archived. Open an authorized, reasoned revision before changing its metadata or period.
         "200":
           description: Closing folder updated
         "400":

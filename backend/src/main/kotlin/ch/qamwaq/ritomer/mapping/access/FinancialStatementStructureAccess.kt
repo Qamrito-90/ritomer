@@ -12,7 +12,7 @@ data class StructuredFinancialStatementProjection(
   val latestImportVersion: Int?,
   val coverage: StructuredFinancialStatementCoverage,
   val summaryBuckets: List<StructuredFinancialStatementBucket>,
-  val mappedEntries: List<StructuredFinancialStatementEntry>
+  val mappedEntries: List<StructuredFinancialStatementEntry>,val monetaryUnit:String?=null
 )
 
 data class StructuredFinancialStatementCoverage(
@@ -51,7 +51,8 @@ fun interface FinancialStatementStructureAccess {
 @Service
 class CatalogBackedFinancialStatementStructureAccess(
   private val manualMappingAccess: ManualMappingAccess,
-  private val manualMappingTargetCatalog: ManualMappingTargetCatalog
+  private val manualMappingTargetCatalog: ManualMappingTargetCatalog,
+  private val units:ch.qamwaq.ritomer.imports.access.ImportMonetaryUnitAccess?=null
 ) : FinancialStatementStructureAccess {
   override fun getStructuredProjection(
     tenantId: UUID,
@@ -104,6 +105,7 @@ class CatalogBackedFinancialStatementStructureAccess(
         unmappedLines = projection.summary.unmapped
       ),
       summaryBuckets = summaryBuckets,
+      monetaryUnit=projection.latestImportVersion?.let { units?.read(tenantId,closingFolderId,it) },
       mappedEntries = mappedEntries
     )
   }

@@ -78,10 +78,17 @@ class DemoSeedLocalSourceGuardTest {
       "mapping-suggestions" to setOf("recordMappingSuggestionDecision"),
       "mapping-suggestions-v2" to setOf(generationId),
       "closing-folders" to setOf("createClosingFolder", "patchClosingFolder", "archiveClosingFolder"),
-      "import-balance" to setOf("createBalanceImport"),
-      "manual-mapping" to setOf("upsertManualMapping", "deleteManualMapping"),
+      "import-balance" to setOf("createBalanceImport", "previewBalanceImport"),
+      "adjustment-journal" to setOf("saveAdjustmentDraft","previewPosting","confirmAdjustmentPosting","declareJournalPreparation","discardAdjustmentDraft"),
+      "manual-mapping" to setOf("upsertManualMapping", "deleteManualMapping", "applyManualMappingBatch"),
       "workpapers" to setOf("upsertWorkpaper", "reviewWorkpaper"),
       "documents" to setOf("uploadWorkpaperDocument", "reviewDocumentVerification"),
+      "closing-folder-successor" to setOf("createClosingSuccessor"),
+      "mapping-review-flag" to setOf("decideMappingReviewFlag"),
+      "document-library" to setOf("uploadLibraryVersion","changeLibrarySeries"),
+      "statement-presentation-order" to setOf("saveStatementPresentationOrder"),
+      "workspace-preferences" to setOf("saveWorkspacePreferences","saveStatementTreePreference"),
+      "closing-review" to setOf("concludeClosingReview","openClosingRevision","resolveHistoricalCorrection"),
       "exports" to setOf("createExportPack")
     )
     val yaml = org.yaml.snakeyaml.Yaml(org.yaml.snakeyaml.constructor.SafeConstructor(
@@ -150,7 +157,7 @@ class DemoSeedLocalSourceGuardTest {
       }
       assertThat(foundUnsafe).isEqualTo(unsafeIds)
     }
-    assertThat(unsafeCount).isEqualTo(13)
+    assertThat(unsafeCount).isEqualTo(30)
     val legacy = yaml.load<Map<String, Any>>(Path.of("../contracts/openapi/closing-api.yaml").readText())
     assertThat(legacy["info"].toString()).contains("Legacy", "superseded")
   }

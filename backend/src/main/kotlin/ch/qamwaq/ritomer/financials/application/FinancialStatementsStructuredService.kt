@@ -1,5 +1,11 @@
 package ch.qamwaq.ritomer.financials.application
 
+import ch.qamwaq.ritomer.financials.domain.*
+import ch.qamwaq.ritomer.financials.access.StatementBasis
+import ch.qamwaq.ritomer.financials.access.StatementComparison
+import ch.qamwaq.ritomer.closing.access.ClosingPeriodComparisonAccess
+import ch.qamwaq.ritomer.financials.access.AdjustmentPostingReadAccess
+import ch.qamwaq.ritomer.financials.access.snapshot
 import ch.qamwaq.ritomer.controls.access.ControlsAccess
 import ch.qamwaq.ritomer.controls.access.ControlsBlocker
 import ch.qamwaq.ritomer.controls.access.ControlsNextActionView
@@ -26,7 +32,11 @@ data class ClosingStructuredFinancialStatements(
   val blockers: List<StructuredFinancialBlocker>,
   val nextAction: StructuredFinancialNextAction?,
   val balanceSheet: StructuredBalanceSheet?,
-  val incomeStatement: StructuredIncomeStatement?
+  val incomeStatement: StructuredIncomeStatement?,
+  @get:com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+  val journalRevision: Long? = null,
+  @get:com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) val comparison:StatementComparison?=null,
+  @get:com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) val presentationRevisions:Map<String,Int>?=null
 )
 
 data class StructuredFinancialCoverage(
@@ -108,14 +118,41 @@ enum class StructuredStatementBreakdownType {
 @Service
 class FinancialStatementsStructuredService(
   private val controlsAccess: ControlsAccess,
-  private val financialStatementStructureAccess: FinancialStatementStructureAccess
+  private val financialStatementStructureAccess: FinancialStatementStructureAccess,
+  private val postings: AdjustmentPostingReadAccess? = null,
+  private val order:StatementPresentationOrderRepository?=null,
+  private val periods:ClosingPeriodComparisonAccess?=null
 ) {
-  fun getStructuredStatements(
+  @org.springframework.transaction.annotation.Transactional(readOnly=true,isolation=org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+  fun getStructuredStatements(access:TenantAccessContext,closingFolderId:UUID):ClosingStructuredFinancialStatements {
+    val point=singlePeriod(access,closingFolderId)
+    val linked=periods?.periods(access.tenantId,closingFolderId)?:return point.statement
+    val prior=linked.previous?.let { singlePeriod(access,it.id) }
+    val currentBasis=StatementBasis(linked.current,point.statement.latestImportVersion,point.statement.taxonomyVersion,point.statement.journalRevision,point.unit)
+    val priorBasis=prior?.let { StatementBasis(checkNotNull(linked.previous),it.statement.latestImportVersion,it.statement.taxonomyVersion,it.statement.journalRevision,it.unit) }
+    return point.statement.copy(comparison=compareStatementAmounts(currentBasis,priorBasis,point.imported,
+      amounts(point.statement.balanceSheet,point.statement.incomeStatement),prior?.let { amounts(it.statement.balanceSheet,it.statement.incomeStatement) }.orEmpty()))
+  }
+
+  private fun amounts(balance:StructuredBalanceSheet?,income:StructuredIncomeStatement?)=buildMap<String,BigDecimal> {
+    for(group in balance?.groups.orEmpty()+income?.groups.orEmpty()) {
+      put(group.code,group.total)
+      for(line in group.breakdowns)put(group.code+"/"+line.code,line.total)
+    }
+    balance?.totals?.let { put("TOTAL.ASSETS",it.totalAssets);put("TOTAL.LIABILITIES",it.totalLiabilities);put("TOTAL.EQUITY",it.totalEquity);
+      put("TOTAL.RESULT",it.currentPeriodResult);put("TOTAL.LIABILITIES_EQUITY",it.totalLiabilitiesAndEquity) }
+    income?.totals?.let { put("TOTAL.REVENUE",it.totalRevenue);put("TOTAL.EXPENSES",it.totalExpenses);put("TOTAL.NET",it.netResult) }
+  }
+
+  private data class SinglePeriod(val statement:ClosingStructuredFinancialStatements,val imported:Map<String,BigDecimal>,val unit:String?)
+  private fun singlePeriod(
     access: TenantAccessContext,
     closingFolderId: UUID
-  ): ClosingStructuredFinancialStatements {
+  ): SinglePeriod {
     val controls = controlsAccess.getSnapshot(access, closingFolderId)
-    val projection = financialStatementStructureAccess.getStructuredProjection(access.tenantId, closingFolderId)
+    val raw = financialStatementStructureAccess.getStructuredProjection(access.tenantId, closingFolderId)
+    val journal = postings.snapshot(access.tenantId, closingFolderId, raw.latestImportVersion)
+    val projection = journal?.adjusted(raw) ?: raw
     val bucketLabelsByCode = projection.summaryBuckets.associate { it.code to it.label }
 
     val statementState = when {
@@ -150,7 +187,14 @@ class FinancialStatementsStructuredService(
       null
     }
 
-    return ClosingStructuredFinancialStatements(
+    val savedOrders=order?.read(access.tenantId,closingFolderId)
+    fun ordered(groups:List<StructuredStatementGroup>)=groups.map { group ->
+      val saved=savedOrders?.find { it.parent==group.code && it.taxonomyVersion==projection.taxonomyVersion }
+      val byCode=group.breakdowns.associateBy { it.code }
+      if(saved!=null && saved.codes.size==byCode.size && saved.codes.toSet()==byCode.keys)
+        group.copy(breakdowns=saved.codes.map(byCode::getValue)) else group
+    }
+    val result=ClosingStructuredFinancialStatements(
       closingFolderId = closingFolderId,
       closingFolderStatus = controls.closingFolderStatus.name,
       readiness = controls.readiness.name,
@@ -159,12 +203,17 @@ class FinancialStatementsStructuredService(
       isStatutory = false,
       taxonomyVersion = projection.taxonomyVersion,
       latestImportVersion = projection.latestImportVersion,
+      journalRevision = journal?.journalRevision,
       coverage = coverage,
       blockers = controls.blockers.map { it.toBlocker() },
       nextAction = controls.nextAction?.toNextAction(),
-      balanceSheet = balanceSheet,
-      incomeStatement = incomeStatement
+      presentationRevisions=savedOrders?.associate { it.parent to it.revision },
+      balanceSheet = balanceSheet?.copy(groups=ordered(balanceSheet.groups)),
+      incomeStatement = incomeStatement?.copy(groups=ordered(incomeStatement.groups))
     )
+    val importedIncome=if(incomeStatement!=null && periods!=null)buildIncomeStatement(raw.mappedEntries,bucketLabelsByCode) else null
+    val importedBalance=importedIncome?.let {buildBalanceSheet(raw.mappedEntries,bucketLabelsByCode,it.totals.netResult)}
+    return SinglePeriod(result,amounts(importedBalance,importedIncome),raw.monetaryUnit)
   }
 
   private fun buildBalanceSheet(

@@ -28,19 +28,29 @@ data class CreatedBalanceImport(
   val diffSummary: BalanceImportDiffSummary
 )
 
+data class BalanceImportPreview(
+  val parsed: ParsedBalanceImport,
+  val diff: BalanceImportDiff,
+  val digest: String, val currency:String?=null, val currencyBinding:String?=null
+)
+
 @Service
 class BalanceImportService(
   private val closingFolderAccess: ClosingFolderAccess,
   private val balanceImportRepository: BalanceImportRepository,
   private val balanceImportCsvParser: BalanceImportCsvParser,
   private val auditTrail: AuditTrail,
-  private val auditCorrelationContextProvider: AuditCorrelationContextProvider
+  private val auditCorrelationContextProvider: AuditCorrelationContextProvider,
+  private val units:ImportMonetaryUnitRepository?=null
 ) {
   @Transactional
   fun create(
     access: TenantAccessContext,
     closingFolderId: UUID,
-    file: MultipartFile
+    file: MultipartFile,
+    expectedBase: Int? = null,
+    expectedDigest: String? = null,
+    currency:String?=null,currencyBinding:String?=null
   ): CreatedBalanceImport {
     requireAnyRole(access, CREATE_ROLES)
 
@@ -54,9 +64,10 @@ class BalanceImportService(
       throw BalanceImportConflictException("Closing folder is archived and cannot be imported.")
     }
 
+    val bytes = file.bytes
     val sourceFileName = normalizeSourceFileName(file.originalFilename)
     val parsed = try {
-      balanceImportCsvParser.parse(file.bytes)
+      balanceImportCsvParser.parse(bytes)
     } catch (exception: BalanceImportBadRequestException) {
       logger.warn(
         "Balance import rejected: tenantId={}, closingFolderId={}, fileName={}, reason=csv_invalid, errorCount={}",
@@ -69,6 +80,14 @@ class BalanceImportService(
     }
 
     val nextVersion = balanceImportRepository.nextVersion(access.tenantId, closingFolderId)
+    if ((expectedBase == null) != (expectedDigest == null)) {
+      throw BalanceImportBadRequestException("La confirmation exige la version et l’empreinte de l’aperçu.")
+    }
+    if (expectedBase != null && (expectedBase != nextVersion - 1 || expectedDigest != digest(bytes))) {
+      throw BalanceImportConflictException("La balance ou les données à importer ont changé. Refaire l’aperçu.")
+    }
+    val binding=unitBinding(access.tenantId,closingFolderId,nextVersion-1,digest(bytes),currency)
+    if(currencyBinding!=binding || (currency!=null && expectedBase==null))throw BalanceImportConflictException("La devise de l’aperçu a changé.")
     val previousSnapshot = if (nextVersion == 1) {
       null
     } else {
@@ -91,6 +110,7 @@ class BalanceImportService(
     )
 
     val created = balanceImportRepository.create(balanceImport, parsed.lines)
+    if(currency!=null)checkNotNull(units).save(access.tenantId,closingFolderId,created.version,currency,access.actorUserId)
     val diff = diff(created.version, previousSnapshot, parsed.lines)
     val summary = diff.toSummary()
 
@@ -104,7 +124,7 @@ class BalanceImportService(
         action = BALANCE_IMPORT_CREATED_ACTION,
         resourceType = BALANCE_IMPORT_RESOURCE_TYPE,
         resourceId = created.id.toString(),
-        metadata = mapOf(
+        metadata = (currency?.let { mapOf("declaredCurrency" to it) }?:emptyMap()) + mapOf(
           "closingFolderId" to created.closingFolderId.toString(),
           "importId" to created.id.toString(),
           "version" to created.version,
@@ -125,10 +145,35 @@ class BalanceImportService(
     return CreatedBalanceImport(created, summary)
   }
 
+  @Transactional(readOnly = true)
+  fun preview(access: TenantAccessContext, closingFolderId: UUID, file: MultipartFile,currency:String?=null): BalanceImportPreview {
+    requireAnyRole(access, CREATE_ROLES)
+    val folder = closingFolderAccess.getRequired(access.tenantId, closingFolderId)
+    if (folder.status != ClosingFolderAccessStatus.DRAFT) {
+      throw BalanceImportConflictException("Le dossier est archivé.")
+    }
+    val bytes = file.bytes
+    val parsed = balanceImportCsvParser.parse(bytes)
+    val nextVersion = balanceImportRepository.nextVersion(access.tenantId, closingFolderId)
+    val previous = if (nextVersion == 1) null else
+      checkNotNull(balanceImportRepository.findSnapshotByVersion(access.tenantId, closingFolderId, nextVersion - 1))
+    return BalanceImportPreview(parsed, diff(nextVersion, previous, parsed.lines), digest(bytes),currency,unitBinding(access.tenantId,closingFolderId,nextVersion-1,digest(bytes),currency))
+  }
+
+  private fun unitBinding(tenant:UUID,folder:UUID,base:Int,hash:String,currency:String?):String? {
+    if(currency==null)return null
+    if(units==null || currency.length!=3 || runCatching { java.util.Currency.getInstance(currency).defaultFractionDigits>=0 }.getOrDefault(false)!=true)
+      throw BalanceImportBadRequestException("Devise inconnue ou indisponible.")
+    return digest(listOf(tenant,folder,base,hash,currency).joinToString("|").toByteArray(Charsets.UTF_8))
+  }
+  private fun digest(bytes: ByteArray): String =
+    java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes))
+
   fun listVersions(access: TenantAccessContext, closingFolderId: UUID): List<BalanceImport> {
     requireAnyRole(access, READ_ROLES)
     closingFolderAccess.getRequired(access.tenantId, closingFolderId)
-    return balanceImportRepository.findVersions(access.tenantId, closingFolderId)
+    val currencies = units?.versions(access.tenantId,closingFolderId).orEmpty()
+    return balanceImportRepository.findVersions(access.tenantId, closingFolderId).map { it.copy(currency=currencies[it.version]) }
   }
 
   fun getDiff(access: TenantAccessContext, closingFolderId: UUID, version: Int): BalanceImportDiff {
@@ -150,7 +195,9 @@ class BalanceImportService(
         ?: error("Previous balance import version ${version - 1} was not found for closing folder $closingFolderId.")
     }
 
-    return diff(currentSnapshot.import.version, previousSnapshot, currentSnapshot.lines)
+    return diff(currentSnapshot.import.version, previousSnapshot, currentSnapshot.lines).copy(
+      currency=units?.read(access.tenantId,closingFolderId,version),
+      previousCurrency=previousSnapshot?.let { units?.read(access.tenantId,closingFolderId,it.import.version) })
   }
 
   private fun diff(

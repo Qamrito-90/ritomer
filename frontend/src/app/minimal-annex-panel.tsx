@@ -1,3 +1,4 @@
+import { formatFinancialAmount } from "./statement-source-panel";
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -9,7 +10,9 @@ import {
 } from "../lib/api/minimal-annex";
 import type { ActiveTenant } from "../lib/api/me";
 
+type AnnexSourceAction = (kind:"WORKPAPER_ANCHOR"|"DOCUMENT"|"EXPORT_PACK"|"BALANCE_SHEET"|"INCOME_STATEMENT", code:string|null, id:string|null)=>boolean;
 type MinimalAnnexPanelProps = {
+  onOpenSource?:AnnexSourceAction;
   activeTenant: ActiveTenant;
   closingFolderId: string;
   postExportPackRefreshRequestId?: number;
@@ -25,20 +28,6 @@ const localDateTimeFormatter = new Intl.DateTimeFormat("fr-CH", {
   month: "2-digit",
   year: "numeric"
 });
-
-function formatFinancialAmount(value: string) {
-  const amount = Number(value);
-
-  if (!Number.isFinite(amount)) {
-    return value;
-  }
-
-  const sign = amount < 0 ? "-" : "";
-  const [integerPart = "0", fractionPart = "00"] = Math.abs(amount).toFixed(2).split(".");
-  const groupedInteger = integerPart.replace(/\B(?=(\d{3})+(?!\d))/g, " ");
-
-  return `CHF ${sign}${groupedInteger}.${fractionPart}`;
-}
 
 const forbiddenUiFragments = [
   "annexe co " + "finale",
@@ -62,7 +51,7 @@ const forbiddenUiFragments = [
 export function MinimalAnnexPanel({
   activeTenant,
   closingFolderId,
-  postExportPackRefreshRequestId = 0
+  onOpenSource, postExportPackRefreshRequestId = 0
 }: MinimalAnnexPanelProps) {
   const [state, setState] = useState<MinimalAnnexShellState>({ kind: "loading" });
   const [postExportPackRefreshFailed, setPostExportPackRefreshFailed] = useState(false);
@@ -161,13 +150,15 @@ export function MinimalAnnexPanel({
           </p>
         ) : null}
 
-        <MinimalAnnexStateSlot state={state} />
+        <MinimalAnnexStateSlot state={state} onOpenSource={onOpenSource} />
       </div>
     </section>
   );
 }
 
-function MinimalAnnexStateSlot({ state }: { state: MinimalAnnexShellState }) {
+function MinimalAnnexStateSlot({ state, onOpenSource }: { state: MinimalAnnexShellState; onOpenSource?:AnnexSourceAction }) {
+  const [missing,setMissing]=useState(false);
+  const open:AnnexSourceAction = (kind,code,id)=>{const ok=onOpenSource?.(kind,code,id)===true;setMissing(!ok);return ok;};
   if (state.kind === "loading") {
     return <StateMessage text="chargement previsualisation annexe minimale" />;
   }
@@ -191,7 +182,8 @@ function MinimalAnnexStateSlot({ state }: { state: MinimalAnnexShellState }) {
         </dl>
       </div>
 
-      <ReadonlyBlock title="Limites non statutaires">
+      <p className="text-sm">Annexe de travail non statutaire · revue humaine requise.</p>
+      <ReadonlyBlock fold title="Limites non statutaires">
         <ReadonlyLineList
           lines={[
             "Lecture seule : consultation uniquement, aucune modification d'annexe depuis ce panneau.",
@@ -202,41 +194,60 @@ function MinimalAnnexStateSlot({ state }: { state: MinimalAnnexShellState }) {
         />
       </ReadonlyBlock>
 
-      <IssueList issues={minimalAnnex.blockers} title="Blocages" />
-      <IssueList issues={minimalAnnex.warnings} title="Alertes" />
+      <>{missing && <p role="status">La source demandée est indisponible dans ce dossier.</p>}</>
+      <IssueList onOpenSource={onOpenSource && open} issues={minimalAnnex.blockers} title="Blocages" />
+      <IssueList onOpenSource={onOpenSource && open} issues={minimalAnnex.warnings} title="Alertes" />
 
-      <ReadonlyBlock title="Base de calcul">
+      <ReadonlyBlock fold title="Base de calcul">
         <ReadonlyLineList lines={formatBasisLines(minimalAnnex.basis)} />
+
+      </ReadonlyBlock>
+
+      <ReadonlyBlock fold title="Pack de référence">
+        {minimalAnnex.basis.exportPack ? <p>Balance v{minimalAnnex.basis.exportPack.basisImportVersion} · référentiel v{minimalAnnex.basis.exportPack.basisTaxonomyVersion}</p> : <p>Aucun pack de référence.</p>}
+        {onOpenSource && minimalAnnex.basis.exportPack && <button type="button" onClick={()=>open("EXPORT_PACK",null,minimalAnnex.basis.exportPack!.exportPackId)}>Consulter le pack de référence</button>}
       </ReadonlyBlock>
 
       {minimalAnnex.annex !== null ? (
         <>
-          <ReadonlyBlock title="Montants repris de la preview">
+          <ReadonlyBlock fold title="Montants repris de la preview">
             <FinancialStatementsSummary
-              financialStatements={minimalAnnex.annex.financialStatements}
+              onOpen={onOpenSource && open} financialStatements={minimalAnnex.annex.financialStatements}
             />
           </ReadonlyBlock>
 
-          <ReadonlyBlock title="Synthese des preuves">
+          <ReadonlyBlock fold title="Notes de travail courantes">
+            {minimalAnnex.annex.workpapers.length===0 && <p>Aucune note courante disponible.</p>}
+            {onOpenSource && minimalAnnex.annex.workpapers.map(w=><section key={w.workpaperId} className="grid gap-2 border-b py-2">
+              <h5>{w.anchorLabel}</h5><p className="whitespace-pre-wrap">{w.noteText}</p>
+              <button type="button" onClick={()=>open("WORKPAPER_ANCHOR",w.anchorCode,w.workpaperId)}>Consulter la justification source</button>
+              <ul>{w.documents.map(doc=><li key={doc.documentId}>{doc.fileName} · {doc.verificationStatus==="VERIFIED"?"Vérifiée":"Rejetée"}
+                <button className="ml-2" type="button" onClick={()=>open("DOCUMENT",w.anchorCode,doc.documentId)}>Voir la pièce source</button></li>)}</ul>
+            </section>)}
+          </ReadonlyBlock>
+          <ReadonlyBlock fold title="Synthese des preuves">
             <EvidenceSummary summary={minimalAnnex.annex.evidenceSummary} />
           </ReadonlyBlock>
         </>
       ) : (
-        <ReadonlyBlock title="Synthese des preuves">
+        <><ReadonlyBlock fold title="Montants repris de la preview"><p>Les états de cette base sont indisponibles.</p></ReadonlyBlock>
+        <ReadonlyBlock fold title="Notes de travail courantes"><p>Les notes reprises seront disponibles une fois les blocages traités.</p></ReadonlyBlock>
+        <ReadonlyBlock fold title="Synthese des preuves">
           <p className="text-sm font-medium text-foreground">
             Consequence : annexe indisponible pour revue. La synthese des preuves sera disponible
             quand les blocages seront leves.
           </p>
-        </ReadonlyBlock>
+        </ReadonlyBlock></>
       )}
     </div>
   );
 }
 
 function IssueList({
-  issues,
+  onOpenSource, issues,
   title
 }: {
+  onOpenSource?:AnnexSourceAction;
   issues: MinimalAnnexIssue[];
   title: "Blocages" | "Alertes";
 }) {
@@ -272,6 +283,7 @@ function IssueList({
               {issue.target !== null ? (
                 <p className="text-muted-foreground">
                   Cible {formatIssueTargetType(issue.target.type)}
+                  {onOpenSource && <button type="button" className="ml-2" onClick={()=>{const t=issue.target!;onOpenSource(t.type,t.code,t.id);}}>Ouvrir la source</button>}
                   {issue.target.code !== null ? (
                     <span className="block break-all text-xs">
                       Reference technique {issue.target.code}
@@ -287,7 +299,8 @@ function IssueList({
   );
 }
 
-function ReadonlyBlock({ title, children }: { title: string; children: ReactNode }) {
+function ReadonlyBlock({ title, children, fold = false }: { title: string; children: ReactNode; fold?:boolean }) {
+  if (fold) return <details className="rounded-lg border p-3"><summary className="cursor-pointer font-semibold">{title}</summary><div className="grid gap-3 pt-3">{children}</div></details>;
   return (
     <section className="rounded-lg border bg-muted/20 p-4">
       <div className="grid gap-3">
@@ -314,39 +327,42 @@ function ReadonlyLineList({ lines }: { lines: string[] }) {
 }
 
 function FinancialStatementsSummary({
-  financialStatements
+  financialStatements,onOpen
 }: {
-  financialStatements: MinimalAnnexFinancialStatements;
+  onOpen?:AnnexSourceAction;financialStatements: MinimalAnnexFinancialStatements;
 }) {
+  const comparison=financialStatements.comparison;
+  const money=(value:string)=>formatFinancialAmount(value,comparison?.current.currency??null);
   return (
     <div className="grid gap-4">
+      {comparison && <section><h5>Comparatif N−1</h5><p>N · {comparison.current.period.start} – {comparison.current.period.end} · import v{comparison.current.importVersion}</p>{comparison.prior && <p>N−1 · {comparison.prior.period.start} – {comparison.prior.period.end} · import v{comparison.prior.importVersion}</p>}{comparison.reason ? <p>{comparison.reason}</p> : <dl>{[["TOTAL.ASSETS","Total actifs"],["TOTAL.NET","Résultat net"]].map(([code,label])=><div key={code}><dt>{label}</dt><dd>{comparison.amounts[code]?.prior!=null ? money(comparison.amounts[code].prior!) : "Indisponible"}</dd></div>)}</dl>}</section>}
       <section className="grid gap-3" aria-label="Bilan repris de la preview">
-        <h5 className="text-sm font-semibold text-foreground">Bilan</h5>
+        <h5 className="text-sm font-semibold text-foreground">Bilan</h5>{onOpen && <button type="button" onClick={()=>onOpen("BALANCE_SHEET",null,null)}>Voir les postes du bilan</button>}
         <FinancialRows
           rows={[
             {
               label: "Total actifs",
-              value: formatFinancialAmount(financialStatements.balanceSheet.totals.totalAssets)
+              value: money(financialStatements.balanceSheet.totals.totalAssets)
             },
             {
               label: "Total passifs",
-              value: formatFinancialAmount(
+              value: money(
                 financialStatements.balanceSheet.totals.totalLiabilities
               )
             },
             {
               label: "Total capitaux propres",
-              value: formatFinancialAmount(financialStatements.balanceSheet.totals.totalEquity)
+              value: money(financialStatements.balanceSheet.totals.totalEquity)
             },
             {
               label: "Resultat de la periode",
-              value: formatFinancialAmount(
+              value: money(
                 financialStatements.balanceSheet.totals.currentPeriodResult
               )
             },
             {
               label: "Total passifs et capitaux propres",
-              value: formatFinancialAmount(
+              value: money(
                 financialStatements.balanceSheet.totals.totalLiabilitiesAndEquity
               )
             }
@@ -355,20 +371,20 @@ function FinancialStatementsSummary({
       </section>
 
       <section className="grid gap-3" aria-label="Compte de resultat repris de la preview">
-        <h5 className="text-sm font-semibold text-foreground">Compte de resultat</h5>
+        <h5 className="text-sm font-semibold text-foreground">Compte de resultat</h5>{onOpen && <button type="button" onClick={()=>onOpen("INCOME_STATEMENT",null,null)}>Voir les postes du résultat</button>}
         <FinancialRows
           rows={[
             {
               label: "Total produits",
-              value: formatFinancialAmount(financialStatements.incomeStatement.totals.totalRevenue)
+              value: money(financialStatements.incomeStatement.totals.totalRevenue)
             },
             {
               label: "Total charges",
-              value: formatFinancialAmount(financialStatements.incomeStatement.totals.totalExpenses)
+              value: money(financialStatements.incomeStatement.totals.totalExpenses)
             },
             {
               label: "Resultat net",
-              value: formatFinancialAmount(financialStatements.incomeStatement.totals.netResult)
+              value: money(financialStatements.incomeStatement.totals.netResult)
             }
           ]}
         />

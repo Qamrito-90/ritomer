@@ -212,4 +212,6 @@ components:
         basisImportVersion: { type: integer, minimum: 1 }
         basisTaxonomyVersion: { type: integer, minimum: 1 }
         createdAt: { type: string, format: date-time }
+        createdByDisplayName: { type: string, description: Nom disponible de la personne ayant effectué cette opération. }
+        basisJournalRevision: { type: integer, minimum: 0 }
         createdByUserId: { type: string, format: uuid }

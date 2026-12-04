@@ -1,0 +1,101 @@
+openapi: 3.1.1
+info:
+  title: Préférences individuelles
+  version: 0.1.0-candidate
+paths:
+  /api/me/workspace-preferences:
+    get:
+      operationId: getWorkspacePreferences
+      parameters:
+        - {in: header, name: X-Tenant-Id, required: true, schema: {type: string, format: uuid}}
+      security:
+        - cookieSession: []
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Résultat pour le contexte authentifié.
+          content: {application/json: {schema: { $ref: "#/components/schemas/Preferences" }}}
+        '400': {description: 'INVALID_TENANT_HEADER, AMBIGUOUS_CREDENTIALS or REQUEST_REJECTED.'}
+        '401': {description: 'Authentication required or SESSION_EXPIRED.'}
+        '403': {description: 'ACCESS_DENIED, ACCESS_REVOKED or CSRF_REJECTED.'}
+        '404': {description: 'Objet inconnu dans le périmètre autorisé.'}
+        '409': {description: 'Conflit de version, droits métier ou intention.'}
+    put:
+      operationId: saveWorkspacePreferences
+      parameters:
+        - {in: header, name: X-Tenant-Id, required: true, schema: {type: string, format: uuid}}
+      security:
+        - cookieSession: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content: {application/json: {schema: { $ref: "#/components/schemas/Preferences" }}}
+      responses:
+        '200':
+          description: Résultat pour le contexte authentifié.
+          content: {application/json: {schema: { $ref: "#/components/schemas/Preferences" }}}
+        '400': {description: 'INVALID_TENANT_HEADER, AMBIGUOUS_CREDENTIALS or REQUEST_REJECTED.'}
+        '401': {description: 'Authentication required or SESSION_EXPIRED.'}
+        '403': {description: 'ACCESS_DENIED, ACCESS_REVOKED or CSRF_REJECTED.'}
+        '404': {description: 'Objet inconnu dans le périmètre autorisé.'}
+        '409': {description: 'Conflit de version, droits métier ou intention.'}
+  /api/me/workspace-preferences/{folder}/tree:
+    get:
+      operationId: getStatementTreePreference
+      parameters:
+        - {in: path, name: folder, required: true, schema: {type: string, format: uuid}}
+        - {in: query, name: view, required: true, schema: {type: string, enum: [balance, income]}}
+        - {in: header, name: X-Tenant-Id, required: true, schema: {type: string, format: uuid}}
+      security:
+        - cookieSession: []
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Résultat pour le contexte authentifié.
+          content: {application/json: {schema: { $ref: "#/components/schemas/TreePreference" }}}
+        '400': {description: 'INVALID_TENANT_HEADER, AMBIGUOUS_CREDENTIALS or REQUEST_REJECTED.'}
+        '401': {description: 'Authentication required or SESSION_EXPIRED.'}
+        '403': {description: 'ACCESS_DENIED, ACCESS_REVOKED or CSRF_REJECTED.'}
+        '404': {description: 'Objet inconnu dans le périmètre autorisé.'}
+        '409': {description: 'Conflit de version, droits métier ou intention.'}
+    put:
+      operationId: saveStatementTreePreference
+      parameters:
+        - {in: path, name: folder, required: true, schema: {type: string, format: uuid}}
+        - {in: query, name: view, required: true, schema: {type: string, enum: [balance, income]}}
+        - {in: header, name: X-Tenant-Id, required: true, schema: {type: string, format: uuid}}
+      security:
+        - cookieSession: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content: {application/json: {schema: { $ref: "#/components/schemas/TreePreference" }}}
+      responses:
+        '200':
+          description: Résultat pour le contexte authentifié.
+          content: {application/json: {schema: { $ref: "#/components/schemas/TreePreference" }}}
+        '400': {description: 'INVALID_TENANT_HEADER, AMBIGUOUS_CREDENTIALS or REQUEST_REJECTED.'}
+        '401': {description: 'Authentication required or SESSION_EXPIRED.'}
+        '403': {description: 'ACCESS_DENIED, ACCESS_REVOKED or CSRF_REJECTED.'}
+        '404': {description: 'Objet inconnu dans le périmètre autorisé.'}
+        '409': {description: 'Conflit de version, droits métier ou intention.'}
+components:
+  securitySchemes:
+    cookieSession: { type: apiKey, in: cookie, name: __Host-ritomer-session }
+    csrfToken: { type: apiKey, in: header, name: X-CSRF-TOKEN }
+    bearerAuth: { type: http, scheme: bearer }
+  schemas:
+    Preferences:
+      type: object
+      required: [revision,density,lastStep]
+      properties:
+        revision: {type: integer,minimum: 0}
+        density: {enum: [compact,comfort]}
+        lastFolder: {type: [string,"null"],format: uuid}
+        lastStep: {enum: [overview,import,mapping,journal,evidence,previews,controls,export]}
+    TreePreference:
+      type: object
+      required: [revision]
+      properties: {revision: {type: integer}, branches: {type: array, uniqueItems: true, items: {type: string}}}

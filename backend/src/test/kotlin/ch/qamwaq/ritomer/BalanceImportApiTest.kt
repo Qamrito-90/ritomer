@@ -292,6 +292,36 @@ class BalanceImportApiTest {
     assertThat(auditTestStore.auditEvents()).hasSize(2)
   }
 
+  @Test
+  fun `preview does not write and confirmed bytes and version are required together`() {
+    val tenant = uuid("11111111-1111-1111-1111-111111111111")
+    val folder = seedClosingFolder(tenantId = tenant)
+    seedMembership("accountant", tenant, TenantRole.ACCOUNTANT)
+    val path = "/api/closing-folders/" + folder.id + "/imports/balance"
+    fun request(endpoint: String, csv: String = validCsvV1()) = multipart(endpoint)
+      .file(csvFile(csv)).header(ACTIVE_TENANT_HEADER, tenant.toString()).with(actorJwt("accountant"))
+    val result = mockMvc.perform(request(path + "/preview"))
+      .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk)
+      .andReturn()
+    val body = com.fasterxml.jackson.databind.ObjectMapper().readTree(result.response.contentAsString)
+    assertThat(body.path("baseVersion").asInt()).isZero()
+    assertThat(body.path("lines").size()).isPositive()
+    assertThat(balanceImportTestStore.versions(tenant, folder.id)).isEmpty()
+    assertThat(auditTestStore.auditEvents()).isEmpty()
+    val digest = body.path("digest").asText()
+    assertThat(digest).hasSize(64)
+    mockMvc.perform(request(path).param("expectedBase","0"))
+      .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isBadRequest)
+    mockMvc.perform(request(path).param("expectedBase","0").param("expectedDigest","0".repeat(64)))
+      .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isConflict)
+    mockMvc.perform(request(path).param("expectedBase","0").param("expectedDigest",digest))
+      .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isCreated)
+    mockMvc.perform(request(path).param("expectedBase","0").param("expectedDigest",digest))
+      .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isConflict)
+    assertThat(balanceImportTestStore.versions(tenant, folder.id)).hasSize(1)
+    assertThat(auditTestStore.auditEvents()).hasSize(1)
+  }
+
   private fun seedMembership(
     subject: String,
     tenantId: UUID,

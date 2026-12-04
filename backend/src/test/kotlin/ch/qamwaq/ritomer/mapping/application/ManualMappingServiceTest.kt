@@ -60,6 +60,31 @@ class ManualMappingServiceTest {
       .isEqualTo("BS.ASSET.CASH_AND_EQUIVALENTS")
   }
 
+  @Test
+  fun `batch verifies the complete selection before the first mutation`() {
+    val repo = InMemoryManualMappingRepository()
+    val folder = UUID.randomUUID()
+    val service = service(repo, folder)
+    val command = BatchMappingCommand(1, 2, "BS.ASSET", listOf(BatchMappingAccount("1000", null), BatchMappingAccount("absent", null)))
+    val conflict = service.applyBatch(access(), folder, command)
+    assertThat(conflict.conflicts).containsExactly("absent")
+    assertThat(conflict.applied).isFalse()
+    assertThat(repo.findByClosingFolder(TENANT_ID, folder)).isEmpty()
+    val one = command.copy(accounts = command.accounts.take(1))
+    assertThat(service.applyBatch(access(), folder, one).results.single().outcome).isEqualTo(ManualMappingUpsertOutcome.CREATED)
+    assertThat(service.applyBatch(access(), folder, one).conflicts).containsExactly("1000")
+    assertThat(service.applyBatch(access(), folder, one.copy(accounts=listOf(BatchMappingAccount("1000","BS.ASSET")))).results.single().outcome)
+      .isEqualTo(ManualMappingUpsertOutcome.NOOP)
+    assertThat(service.applyBatch(access(), folder, one.copy(importVersion=2)).applied).isFalse()
+    assertThat(service.applyBatch(access(), folder, one.copy(taxonomyVersion=99)).applied).isFalse()
+    for (bad in listOf(emptyList(), List(501) { BatchMappingAccount(it.toString(),null) }, listOf(BatchMappingAccount("1000",null),BatchMappingAccount(" 1000 ",null)))) {
+      assertThatThrownBy { service.applyBatch(access(), folder, one.copy(accounts=bad)) }.isInstanceOf(ManualMappingBadRequestException::class.java)
+    }
+    assertThatThrownBy { service.applyBatch(access(), folder, one.copy(targetCode="BS.ASSET.CURRENT_SECTION")) }.isInstanceOf(ManualMappingBadRequestException::class.java)
+    assertThatThrownBy { service.applyBatch(access().copy(effectiveRoles=setOf("REVIEWER")), folder, one) }
+      .isInstanceOf(org.springframework.security.access.AccessDeniedException::class.java)
+  }
+
   private fun service(
     repository: ManualMappingRepository,
     closingFolderId: UUID = UUID.randomUUID()

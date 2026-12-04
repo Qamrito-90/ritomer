@@ -14,7 +14,7 @@ const closingFolderSchema = z.object({
   name: z.string().min(1),
   periodStartOn: z.string().min(1),
   periodEndOn: z.string().min(1),
-  externalRef: z.string().nullable(),
+  externalRef: z.string().nullable().default(null),
   status: z.string().min(1)
 });
 

@@ -1,5 +1,5 @@
 import { RouterProvider } from "react-router-dom";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { createAppMemoryRouter } from "./router";
@@ -629,7 +629,7 @@ function primeNominalRoute(
 async function waitForNominalShell() {
   const user = userEvent.setup();
 
-  expect(await screen.findByText("Dossier courant")).toBeInTheDocument();
+  expect(await screen.findByRole("main", { name: "Dossier courant" })).toBeInTheDocument();
   expect(await screen.findByText("Import balance")).toBeInTheDocument();
   expect(await screen.findByText("Mapping manuel")).toBeInTheDocument();
   expect(await screen.findByText("Etat de preparation")).toBeInTheDocument();
@@ -642,14 +642,15 @@ async function waitForNominalShell() {
   expect(await screen.findByText("Annexe minimale")).toBeInTheDocument();
 
   await user.click(screen.getByRole("tab", { name: "Mapping" }));
+  await user.click(screen.getByText("Assistance",{selector:"summary"}));
 }
 
 async function expectVisibleWorkpapersTotalCurrentAnchors(
   user: ReturnType<typeof userEvent.setup>,
   expectedCount: string
 ) {
-  await user.click(screen.getByRole("tab", { name: "Preuves" }));
-  const evidencePanel = await screen.findByRole("tabpanel", { name: "Preuves" });
+  await user.click(screen.getByRole("tab", { name: "Justifications" }));
+  const evidencePanel = await screen.findByRole("tabpanel", { name: "Justifications" });
   const summaryBlock = within(evidencePanel)
     .getByText("Synthese Justifications / Preuves")
     .closest("section");
@@ -703,13 +704,9 @@ function getMappingSection() {
 }
 
 function getLine(accountCode: string) {
-  return screen.getByLabelText(`ligne mapping ${accountCode}`);
-}
-
-function expectNodeBefore(first: HTMLElement, second: HTMLElement) {
-  expect(Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(
-    true
-  );
+  const open = screen.getByRole("button",{name: "Ouvrir le compte " + accountCode});
+  if (!screen.queryByRole("complementary",{name: "Détail du compte " + accountCode})) fireEvent.click(open);
+  return screen.getByRole("complementary",{name: "Détail du compte " + accountCode});
 }
 
 function getLineDetailCard(accountCode: string, label: string) {
@@ -724,26 +721,6 @@ function getLineDetailCard(accountCode: string, label: string) {
 
 function getLineTargetSelect(accountCode: string) {
   return within(getLine(accountCode)).getByLabelText("Cible") as HTMLSelectElement;
-}
-
-function getLineAffectationCell(accountCode: string) {
-  const cell = getLineTargetSelect(accountCode).closest("td");
-
-  if (cell === null) {
-    throw new Error("mapping affectation cell not found");
-  }
-
-  return cell;
-}
-
-function getLineCellByText(accountCode: string, text: string) {
-  const cell = within(getLine(accountCode)).getByText(text).closest("td");
-
-  if (cell === null) {
-    throw new Error(`mapping cell '${text}' not found`);
-  }
-
-  return cell;
 }
 
 function getLineSaveButton(accountCode: string) {
@@ -822,7 +799,7 @@ describe("router manual mapping", () => {
       "aria-controls",
       "workbench-panel-mapping"
     );
-    expect(screen.getByRole("tab", { name: "Controles" })).toHaveAttribute(
+    expect(screen.getByRole("tab", { name: "Revue" })).toHaveAttribute(
       "aria-controls",
       "workbench-panel-controls"
     );
@@ -881,9 +858,9 @@ describe("router manual mapping", () => {
 
     expect(within(aiPanel).getByText("Proposition à vérifier")).toBeInTheDocument();
     expect(within(aiPanel).getByText("Produit")).toBeInTheDocument();
-    expect(within(aiPanel).queryByRole("button", { name: "Accepter" })).not.toBeInTheDocument();
-    expect(within(aiPanel).queryByRole("button", { name: "Corriger" })).not.toBeInTheDocument();
-    expect(within(aiPanel).queryByRole("button", { name: "Rejeter" })).not.toBeInTheDocument();
+    expect(within(aiPanel).queryByRole("button", { name: "Appliquer la proposition" })).not.toBeInTheDocument();
+    expect(within(aiPanel).queryByRole("button", { name: "Appliquer la cible corrigée" })).not.toBeInTheDocument();
+    expect(within(aiPanel).queryByRole("button", { name: "Rejeter la proposition" })).not.toBeInTheDocument();
     expect(screen.getAllByRole("heading", { name: "Suggestions de mapping a revoir" })).toHaveLength(1);
     expect(getLineTargetSelect("2000")).toHaveValue("");
 
@@ -910,143 +887,21 @@ describe("router manual mapping", () => {
     const mappingTable = within(mappingSection).getByRole("table", {
       name: "Table de revue du mapping manuel"
     });
-    const mappingHead = mappingTable.querySelector("thead");
-
-    expect(mappingHead).not.toBeNull();
-    expect(mappingHead as HTMLElement).toHaveClass("hidden", "2xl:table-header-group");
-    expect(mappingHead as HTMLElement).not.toHaveClass("md:table-header-group");
-
-    [
-      "Compte",
-      "Montants importés",
-      "Affectation",
-      "Action"
-    ].forEach((columnName) => {
-      expect(within(mappingTable).getByRole("columnheader", { name: columnName })).toBeInTheDocument();
-    });
-
-    expect(within(mappingTable).getByRole("columnheader", { name: "Affectation" })).toHaveClass(
-      "w-[44%]",
-      "pl-6"
-    );
-
-    [
-      "Compte source",
-      "Débit",
-      "Crédit",
-      "Affectation actuelle",
-      "Nouvelle affectation",
-      "Mapping courant",
-      "Cible a appliquer",
-      "Cible"
-    ].forEach((columnName) => {
-      expect(within(mappingTable).queryByRole("columnheader", { name: columnName })).not.toBeInTheDocument();
-    });
-
-    expect(within(mappingSection).getByText("Résumé du mapping")).toBeInTheDocument();
-    expect(within(mappingSection).getByText("version d import")).toBeInTheDocument();
-    expect(within(mappingSection).getByText("comptes total")).toBeInTheDocument();
-    expect(within(mappingSection).getByText("comptes affectés")).toBeInTheDocument();
-    expect(within(mappingSection).getByText("à traiter")).toBeInTheDocument();
-
-    const mappedLine = within(mappingTable).getByLabelText("ligne mapping 1000");
-    const unmappedLine = within(mappingTable).getByLabelText("ligne mapping 2000");
-    expect(mappedLine).toBeInTheDocument();
-    expect(unmappedLine).toBeInTheDocument();
-    expect(mappedLine).toHaveClass("grid", "min-w-0", "gap-4", "lg:items-start", "2xl:table-row");
-    expect(mappedLine.className).toContain(
-      "lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)]"
-    );
-    expect(mappedLine).not.toHaveClass("md:table-row");
-    expectNodeBefore(within(mappedLine).getByText("Cash"), within(mappedLine).getByText("1000"));
-    expectNodeBefore(within(unmappedLine).getByText("Revenue"), within(unmappedLine).getByText("2000"));
-    expect(getLineCellByText("1000", "Cash")).toHaveClass(
-      "lg:col-start-1",
-      "lg:row-start-1",
-      "2xl:table-cell"
-    );
-    expect(within(mappedLine).getByText("1000")).toHaveClass(
-      "break-all",
-      "text-xs",
-      "text-muted-foreground"
-    );
-    const amountsCell = getLineCellByText("1000", "Montants importés");
-    expect(amountsCell).toHaveClass(
-      "lg:col-start-1",
-      "lg:row-start-2",
-      "2xl:table-cell",
-      "2xl:pr-6"
-    );
-    expect(amountsCell).not.toHaveClass("md:table-cell");
-    expect(within(amountsCell).getByText("Montants importés")).toHaveClass("2xl:hidden");
-    expect(within(mappedLine).getByText("CHF 100.00")).toHaveClass(
-      "text-right",
-      "tabular-nums",
-      "whitespace-nowrap"
-    );
-    expect(within(mappedLine).getByText("CHF 0.00")).toHaveClass(
-      "text-right",
-      "tabular-nums",
-      "whitespace-nowrap"
-    );
-    const affectationCell = getLineAffectationCell("1000");
-    expect(affectationCell).toHaveClass(
-      "lg:col-start-2",
-      "lg:row-start-1",
-      "lg:row-span-2",
-      "2xl:table-cell",
-      "2xl:pl-6"
-    );
-    expect(affectationCell).not.toHaveClass("md:table-cell");
-    const currentMapping = getLineDetailCard("1000", "Affectation actuelle");
-    expect(affectationCell).toContainElement(currentMapping);
-    expect(within(currentMapping).getByText("Actif")).toBeInTheDocument();
-    expect(within(currentMapping).getByText("BS.ASSET")).toHaveClass(
-      "max-w-full",
-      "truncate",
-      "text-xs",
-      "font-mono",
-      "text-muted-foreground"
-    );
-    const newMapping = getLineDetailCard("1000", "Nouvelle affectation");
-    expect(affectationCell).toContainElement(newMapping);
-    expect(affectationCell).toContainElement(getLineTargetSelect("1000"));
-    const selectedTargetLabel = within(newMapping)
-      .getAllByText("Actif")
-      .find((node) => node.tagName.toLowerCase() === "span");
-    expect(selectedTargetLabel).toHaveClass("break-words", "font-medium");
-    expect(within(newMapping).getByText("BS.ASSET")).toHaveClass(
-      "max-w-full",
-      "truncate",
-      "text-xs",
-      "font-mono",
-      "text-muted-foreground"
-    );
-    expect(within(unmappedLine).getByText("Aucune affectation")).toBeInTheDocument();
-    expect(within(unmappedLine).getByText("Aucune nouvelle cible")).toBeInTheDocument();
-    expect(getLineTargetSelect("2000")).toHaveValue("");
-    expect(within(unmappedLine).getByRole("button", { name: "Affecter" })).toBeDisabled();
-    expect(
-      within(unmappedLine).queryByRole("button", { name: "Retirer l'affectation" })
-    ).not.toBeInTheDocument();
-    expect(within(mappedLine).queryByRole("button", { name: "Mettre à jour" })).not.toBeInTheDocument();
-    expect(within(mappedLine).getByRole("button", { name: "Retirer l'affectation" })).toBeEnabled();
-    const actionCell = getLineCellByText("1000", "Action");
-    expect(actionCell).toHaveClass(
-      "lg:col-start-2",
-      "lg:row-start-3",
-      "2xl:table-cell"
-    );
-    expect(actionCell).not.toHaveClass("md:table-cell");
-    expect(within(actionCell).getByText("Action")).toHaveClass("2xl:hidden");
-    const actionContent = actionCell.firstElementChild;
-
-    if (!(actionContent instanceof HTMLElement)) {
-      throw new Error("mapping action content not found");
+    for (const name of ["Compte","Solde importé N","Rubrique","Statut"]) {
+      expect(within(mappingTable).getByRole("columnheader",{name})).toBeInTheDocument();
     }
-
-    expect(actionContent).toHaveClass("grid", "min-w-0", "gap-2");
-    expect(mappingTable.querySelector("article")).toBeNull();
+    expect(within(mappingSection).getByText("Résumé du mapping")).toBeInTheDocument();
+    const mapped = within(mappingTable).getByLabelText("ligne mapping 1000");
+    const free = within(mappingTable).getByLabelText("ligne mapping 2000");
+    expect(mapped).toHaveTextContent("Cash");
+    expect(mapped).toHaveTextContent("100.00");
+    expect(mapped).toHaveTextContent("Affecté");
+    expect(free).toHaveTextContent("À affecter");
+    expect(within(mappingTable).queryByRole("combobox")).toBeNull();
+    expect(getLineDeleteButton("1000")).toBeEnabled();
+    expect(getLineTargetSelect("2000")).toHaveValue("");
+    expect(getLineSaveButton("2000")).toBeDisabled();
+    expect(within(getLine("2000")).queryByRole("button", {name: "Retirer l'affectation"})).toBeNull();
     expect(within(mappingSection).queryByRole("button", { name: /appliquer tout/i })).not.toBeInTheDocument();
     expect(within(mappingSection).queryByRole("button", { name: /bulk/i })).not.toBeInTheDocument();
     expect(mappingSection).not.toHaveTextContent("auto-apply");
@@ -1068,12 +923,12 @@ describe("router manual mapping", () => {
     expect(await screen.findByText("erreur serveur mapping")).toBeInTheDocument();
     expect(screen.getByText("Closing FY26")).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Import" })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Controles" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Revue" })).toBeInTheDocument();
 
     await user.click(screen.getByRole("tab", { name: "Import" }));
-    expect(screen.getByText("aucun fichier selectionne")).toBeInTheDocument();
+    expect(screen.queryByRole("button", {name:"Importer cette balance"})).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("tab", { name: "Controles" }));
+    await user.click(screen.getByRole("tab", { name: "Revue" }));
     expect(screen.getByText("Etat de preparation")).toBeInTheDocument();
     expect(screen.getByText("aucune action requise")).toBeInTheDocument();
   });
@@ -1119,7 +974,7 @@ describe("router manual mapping", () => {
     await waitForNominalShell();
 
     expect(await screen.findByText(text)).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Controles" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Revue" })).toBeInTheDocument();
   });
 
   it("renders import requis with the exact summary and no lines when no import exists", async () => {
@@ -1200,7 +1055,7 @@ describe("router manual mapping", () => {
       expect(getLineDeleteButton("1000")).toBeEnabled();
       expect(
         Array.from(getLineTargetSelect("2000").options).map((option) => option.textContent)
-      ).toEqual(["Choisir une rubrique", "Actif", "Produit"]);
+      ).toEqual(["Choisir une rubrique", "BS.ASSET · Actif", "PL.REVENUE · Produit"]);
       const mappedLine = getLineDetailCard("1000", "Affectation actuelle");
       expect(within(mappedLine).getByText("Actif")).toBeInTheDocument();
       expect(within(mappedLine).getByText("BS.ASSET")).toBeInTheDocument();
@@ -1283,7 +1138,7 @@ describe("router manual mapping", () => {
     ).toBe(false);
     expect(getLineTargetSelect("2000")).toHaveValue("");
 
-    await user.click(screen.getByRole("button", { name: "Accepter" }));
+    await user.click(screen.getByRole("button", { name: "Appliquer la proposition" }));
 
     expect(await screen.findByText(/Decision humaine enregistree : accepter/)).toBeInTheDocument();
     expect(getRequestPaths(fetchMock)).toEqual([
@@ -1328,6 +1183,8 @@ describe("router manual mapping", () => {
       await within(getLineDetailCard("2000", "Affectation actuelle")).findByText("Produit")
     ).toBeInTheDocument();
     expect(within(getLineDetailCard("2000", "Affectation actuelle")).getByText("PL.REVENUE")).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Revue" }));
+    await user.click(screen.getByRole("button", { name: "Tous les contrôles" }));
     expect(await screen.findByText("Manual mapping is complete on the latest import.")).toBeInTheDocument();
     expect(await screen.findByText("etat previsualisation : previsualisation prete")).toBeInTheDocument();
     await expectVisibleWorkpapersTotalCurrentAnchors(user, "1");
@@ -1368,7 +1225,7 @@ describe("router manual mapping", () => {
       screen.getByLabelText("Corriger avec une autre cible"),
       "BS.ASSET"
     );
-    await user.click(screen.getByRole("button", { name: "Corriger" }));
+    await user.click(screen.getByRole("button", { name: "Appliquer la cible corrigée" }));
 
     expect(await screen.findByText(/Decision humaine enregistree : corriger/)).toBeInTheDocument();
     expect(getRequestPaths(fetchMock)).toEqual([
@@ -1431,7 +1288,7 @@ describe("router manual mapping", () => {
     await waitForNominalShell();
     await screen.findByLabelText("suggestion mapping 2000 a revoir");
 
-    await user.click(screen.getByRole("button", { name: "Rejeter" }));
+    await user.click(screen.getByRole("button", { name: "Rejeter la proposition" }));
 
     expect(await screen.findByText(/Decision humaine enregistree : rejeter/)).toBeInTheDocument();
     expect(getRequestPaths(fetchMock)).toEqual([
@@ -1478,7 +1335,7 @@ describe("router manual mapping", () => {
     await waitForNominalShell();
     await screen.findByLabelText("suggestion mapping 2000 a revoir");
 
-    await user.click(screen.getByRole("button", { name: "Accepter" }));
+    await user.click(screen.getByRole("button", { name: "Appliquer la proposition" }));
 
     expect(await screen.findByText("Decision humaine en cours : accepter.")).toBeInTheDocument();
     expect(getLineTargetSelect("2000")).toHaveValue("");
@@ -1557,6 +1414,8 @@ describe("router manual mapping", () => {
       await within(getLineDetailCard("2000", "Affectation actuelle")).findByText("Produit")
     ).toBeInTheDocument();
     expect(within(getLineDetailCard("2000", "Affectation actuelle")).getByText("PL.REVENUE")).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Revue" }));
+    await user.click(screen.getByRole("button", { name: "Tous les contrôles" }));
     expect(await screen.findByText("Manual mapping is complete on the latest import.")).toBeInTheDocument();
     expect(await screen.findByText("etat previsualisation : previsualisation prete")).toBeInTheDocument();
     expect(
@@ -1685,6 +1544,7 @@ describe("router manual mapping", () => {
     await waitForNominalShell();
 
     await user.click(getLineDeleteButton("1000"));
+    await user.click(screen.getByRole("button",{name:"Confirmer le retrait"}));
 
     expect(await screen.findByText("mapping supprime avec succes")).toBeInTheDocument();
     expect(getRequestPaths(fetchMock)).toEqual([
@@ -1728,7 +1588,7 @@ describe("router manual mapping", () => {
     expectNoOutOfScopePaths(getRequestPaths(fetchMock), 2, 2, 2, 2);
   });
 
-  it("keeps the last valid mapping block and warns when the mapping refresh fails after a PUT success", async () => {
+  it("retains the accepted mutation receipt and removes the obsolete mapping when the mapping refresh fails after a PUT success", async () => {
     const fetchMock = vi.mocked(global.fetch);
     const user = userEvent.setup();
     primeNominalRoute(fetchMock, {
@@ -1755,16 +1615,14 @@ describe("router manual mapping", () => {
 
     expect(await screen.findByText("mapping enregistre avec succes")).toBeInTheDocument();
     expect(screen.getByText("rafraichissement mapping impossible")).toBeInTheDocument();
-    expect(
-      within(getLineDetailCard("2000", "Affectation actuelle")).getByText(
-        "Aucune affectation"
-      )
-    ).toBeInTheDocument();
-    expect(getLineTargetSelect("2000")).toHaveValue("PL.REVENUE");
+    expect(screen.getByText("erreur serveur mapping")).toBeInTheDocument();
+    expect(screen.queryByRole("button",{name:"Ouvrir le compte 2000"})).not.toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Revue" }));
+    await user.click(screen.getByRole("button", { name: "Tous les contrôles" }));
     expect(screen.getByText("Manual mapping is complete on the latest import.")).toBeInTheDocument();
   });
 
-  it("keeps the last valid controls block and warns when the controls refresh fails after a DELETE success", async () => {
+  it("removes the obsolete controls and warns when the controls refresh fails after a DELETE success", async () => {
     const fetchMock = vi.mocked(global.fetch);
     const user = userEvent.setup();
     primeNominalRoute(fetchMock, {
@@ -1783,6 +1641,7 @@ describe("router manual mapping", () => {
     await waitForNominalShell();
 
     await user.click(getLineDeleteButton("1000"));
+    await user.click(screen.getByRole("button",{name:"Confirmer le retrait"}));
 
     expect(await screen.findByText("mapping supprime avec succes")).toBeInTheDocument();
     expect(screen.getByText("rafraichissement controles impossible")).toBeInTheDocument();
@@ -1791,7 +1650,8 @@ describe("router manual mapping", () => {
         "Aucune affectation"
       )
     ).toBeInTheDocument();
-    expect(screen.getByText("1 account(s) remain unmapped on the latest import.")).toBeInTheDocument();
+    expect(screen.queryByText("1 account(s) remain unmapped on the latest import.")).not.toBeInTheDocument();
+    expect(screen.getByText("erreur serveur controles")).toBeInTheDocument();
     expect(screen.queryByText("Manual mapping is complete on the latest import.")).not.toBeInTheDocument();
   });
 });

@@ -1,0 +1,47 @@
+openapi: 3.1.1
+info:
+  title: Activité du portefeuille
+  version: 0.1.0-candidate
+paths:
+  /api/closing-portfolio:
+    get:
+      operationId: getClosingPortfolio
+      parameters:
+        - {in: header, name: X-Tenant-Id, required: true, schema: {type: string, format: uuid}}
+        - {in: query, name: ids, required: true, schema: {type: array, minItems: 1, maxItems: 25, uniqueItems: true, items: {type: string, format: uuid}}}
+      security:
+        - cookieSession: []
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Résultat pour le contexte authentifié.
+          content: {application/json: {schema: {type: array, items: { $ref: "#/components/schemas/Summary" }}}}
+        '400': {description: 'INVALID_TENANT_HEADER, AMBIGUOUS_CREDENTIALS or REQUEST_REJECTED.'}
+        '401': {description: 'Authentication required or SESSION_EXPIRED.'}
+        '403': {description: 'ACCESS_DENIED, ACCESS_REVOKED or CSRF_REJECTED.'}
+        '404': {description: 'Objet inconnu dans le périmètre autorisé.'}
+        '409': {description: 'Conflit de version, droits métier ou intention.'}
+components:
+  securitySchemes:
+    cookieSession: { type: apiKey, in: cookie, name: __Host-ritomer-session }
+    csrfToken: { type: apiKey, in: header, name: X-CSRF-TOKEN }
+    bearerAuth: { type: http, scheme: bearer }
+  schemas:
+    Folder:
+      type: object
+      required: [id, name, start, end, status]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        externalRef: {type: string}
+        start: {type: string, format: date}
+        end: {type: string, format: date}
+        status: {type: string}
+    Summary:
+      type: object
+      required: [folder, blockerCount]
+      properties:
+        folder: { $ref: "#/components/schemas/Folder" }
+        blockerCount: {type: integer}
+        nextAction: {type: string}
+        latestActivityAt: {type: string, format: date-time}

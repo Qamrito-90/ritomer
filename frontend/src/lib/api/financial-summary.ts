@@ -36,6 +36,7 @@ const incomeStatementSummarySchema = z.object({
 const financialSummaryPreviewSchema = z.object({
   closingFolderId: z.string().uuid(),
   statementState: financialSummaryStateSchema,
+  journalRevision: z.number().int().nonnegative().optional(),
   latestImportVersion: z.number().int().positive().nullable(),
   coverage: financialSummaryCoverageSchema,
   unmappedBalanceImpact: unmappedBalanceImpactSchema,

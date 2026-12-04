@@ -28,6 +28,7 @@ import org.springframework.test.context.ActiveProfiles
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.delete
 import org.springframework.test.web.servlet.get
+import org.springframework.test.web.servlet.post
 import org.springframework.test.web.servlet.put
 
 @SpringBootTest
@@ -463,6 +464,35 @@ class ManualMappingApiTest {
         "latestImportVersion" to 2
       )
     )
+  }
+
+  @Test
+  fun `batch endpoint reports each selected account and rejects stale expectations without extra audit`() {
+    val tenant = UUID.randomUUID()
+    val folder = seedClosingFolder(tenantId=tenant)
+    seedMembership("user-123", tenant, TenantRole.ACCOUNTANT)
+    seedImportVersion(tenant, folder.id, 1, unsortedLinesV1())
+    val url = "/api/closing-folders/${folder.id}/mappings/manual/batch"
+    val payload = """{"importVersion":1,"taxonomyVersion":2,"targetCode":"BS.ASSET","accounts":[{"accountCode":"2000","expectedTarget":null},{"accountCode":"1000","expectedTarget":null}]}"""
+    fun attempt() = mockMvc.post(url) {
+      header(ACTIVE_TENANT_HEADER, tenant.toString())
+      contentType = MediaType.APPLICATION_JSON
+      content = payload
+      with(actorJwt("user-123"))
+    }
+    attempt().andExpect {
+      status { isOk() }
+      jsonPath("$.applied") { value(true) }
+      jsonPath("$.results[0].mapping.accountCode") { value("2000") }
+      jsonPath("$.results[1].outcome") { value("CREATED") }
+    }
+    attempt().andExpect {
+      status { isConflict() }
+      jsonPath("$.applied") { value(false) }
+      jsonPath("$.conflicts[1]") { value("1000") }
+      jsonPath("$.results.length()") { value(0) }
+    }
+    assertThat(auditTestStore.auditEvents().map { it.command.action }).containsExactly(MANUAL_MAPPING_CREATED_ACTION, MANUAL_MAPPING_CREATED_ACTION)
   }
 
   private fun seedMembership(

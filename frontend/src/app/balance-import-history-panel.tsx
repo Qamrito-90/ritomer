@@ -1,3 +1,4 @@
+import {formatFinancialAmount} from "./statement-source-panel";
 import type { ReactNode } from "react";
 import type {
   BalanceImportDiff,
@@ -27,6 +28,7 @@ export type BalanceImportHistoryPanelState =
     };
 
 type BalanceImportHistoryPanelProps = {
+  activity?:(id:string)=>ReactNode;onSelectVersion?: (version: number) => Promise<void>;
   state: BalanceImportHistoryPanelState;
   uploadSlot?: ReactNode;
 };
@@ -42,25 +44,7 @@ const localDateTimeFormatter = new Intl.DateTimeFormat("fr-CH", {
 const compactVersionsLimit = 5;
 const diffDetailsLimit = 3;
 
-function formatChfAmount(value: string) {
-  if (value.trim() === "") {
-    return value;
-  }
-
-  const amount = Number(value);
-
-  if (!Number.isFinite(amount)) {
-    return value;
-  }
-
-  const sign = amount < 0 ? "-" : "";
-  const [integerPart = "0", fractionPart = "00"] = Math.abs(amount).toFixed(2).split(".");
-  const groupedInteger = integerPart.replace(/\B(?=(\d{3})+(?!\d))/g, " ");
-
-  return `CHF ${sign}${groupedInteger}.${fractionPart}`;
-}
-
-export function BalanceImportHistoryPanel({ state, uploadSlot }: BalanceImportHistoryPanelProps) {
+export function BalanceImportHistoryPanel({ state, uploadSlot, onSelectVersion,activity }: BalanceImportHistoryPanelProps) {
   return (
     <section
       aria-labelledby="balance-import-history-title"
@@ -73,10 +57,15 @@ export function BalanceImportHistoryPanel({ state, uploadSlot }: BalanceImportHi
             Balance courante et historique
           </h4>
           <p className="text-sm text-muted-foreground">
-            Versions importees et volumes. La comparaison N/N-1 apparait lorsqu'une version
+            Versions importees et volumes. La comparaison des versions d’import apparait lorsqu'une version
             precedente existe.
           </p>
         </div>
+        {onSelectVersion && "versions" in state && <label>Comparer une version avec la précédente
+          <select value={state.kind === "ready" ? state.diff.version : state.requestedVersion} onChange={e => void onSelectVersion(Number(e.target.value))}>
+            {state.versions.map(v => <option key={v.version} value={v.version}>v{v.version}</option>)}
+          </select></label>}
+        {activity && "versions" in state && state.versions.filter(v=>v.importId && v.version===(state.kind==="ready"?state.diff.version:state.requestedVersion)).map(v=><div key={v.importId}>Import v{v.version}{activity(v.importId!)}</div>)}
         <BalanceImportHistoryStateSlot state={state} uploadSlot={uploadSlot} />
       </div>
     </section>
@@ -139,7 +128,7 @@ function BalanceImportHistoryStateSlot({
         {uploadSlot}
         <VersionHistoryTable versions={state.versions} />
         <StateMessage
-          text="comparaison N/N-1 indisponible"
+          text="comparaison des versions d’import indisponible"
           detail="L'historique reste visible. Relancer le chargement pour revoir le diff."
         />
       </div>
@@ -153,7 +142,7 @@ function BalanceImportHistoryStateSlot({
         {uploadSlot}
         <VersionHistoryTable versions={state.versions} />
         <StateMessage
-          text="comparaison N/N-1 bloquee par securite"
+          text="comparaison des versions d’import bloquee par securite"
           detail="Les donnees recues sont incoherentes. La comparaison reste fermee."
         />
       </div>
@@ -168,7 +157,7 @@ function BalanceImportHistoryStateSlot({
       {uploadSlot}
       <VersionHistoryTable versions={versions} />
       {diff.previousVersion === null ? (
-        <StateMessage text="La comparaison N/N-1 sera disponible apres un nouvel import." />
+        <StateMessage text="La comparaison des versions d’import sera disponible apres un nouvel import." />
       ) : (
         <DiffReviewTable diff={diff} />
       )}
@@ -246,16 +235,16 @@ function ImportVersionsTable({
                 v{version.version}
               </td>
               <td className="break-words px-3 py-2 tabular-nums text-foreground">
-                {formatHistoryDate(version.importedAt)}
+                {formatHistoryDate(version.importedAt)}{version.importedByDisplayName && <small className="block break-words">Importé par {version.importedByDisplayName}</small>}
               </td>
               <td className="px-3 py-2 text-right tabular-nums text-foreground">
                 {version.rowCount}
               </td>
               <td className="break-words px-3 py-2 text-right tabular-nums text-foreground">
-                {formatChfAmount(version.totalDebit)}
+                {formatFinancialAmount(version.totalDebit,version.currency)}
               </td>
               <td className="break-words px-3 py-2 text-right tabular-nums text-foreground">
-                {formatChfAmount(version.totalCredit)}
+                {formatFinancialAmount(version.totalCredit,version.currency)}
               </td>
               <td className="px-3 py-2 text-foreground">
                 {version.totalDebit === version.totalCredit ? "oui" : "a verifier"}
@@ -351,7 +340,7 @@ function createDiffRows(diff: BalanceImportDiff) {
     ...diff.added.map((line) => ({
       accountCode: line.accountCode,
       accountLabel: line.accountLabel,
-      afterAmount: formatDebitCredit(line),
+      afterAmount: formatDebitCredit(line,diff.currency),
       beforeAmount: "-",
       type: "added" as const,
       typeLabel: "Ajoutee"
@@ -360,21 +349,21 @@ function createDiffRows(diff: BalanceImportDiff) {
       accountCode: line.accountCode,
       accountLabel: line.accountLabel,
       afterAmount: "-",
-      beforeAmount: formatDebitCredit(line),
+      beforeAmount: formatDebitCredit(line,diff.previousCurrency),
       type: "removed" as const,
       typeLabel: "Supprimee"
     })),
     ...diff.changed.map((line) => ({
       accountCode: line.accountCode,
       accountLabel: line.after.accountLabel,
-      afterAmount: formatDebitCredit(line.after),
-      beforeAmount: formatDebitCredit(line.before),
+      afterAmount: formatDebitCredit(line.after,diff.currency),
+      beforeAmount: formatDebitCredit(line.before,diff.previousCurrency),
       type: "changed" as const,
       typeLabel: "Modifiee"
     }))
   ];
 }
 
-function formatDebitCredit(line: BalanceImportDiffLine) {
-  return `${formatChfAmount(line.debit)} / ${formatChfAmount(line.credit)}`;
+function formatDebitCredit(line: BalanceImportDiffLine,currency?:string|null) {
+  return `${formatFinancialAmount(line.debit,currency)} / ${formatFinancialAmount(line.credit,currency)}`;
 }

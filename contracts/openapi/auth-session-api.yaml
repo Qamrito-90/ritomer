@@ -539,6 +539,7 @@ components:
         - activeTenant
         - effectiveRoles
       properties:
+        workspaceCapabilities: { type: array, uniqueItems: true, items: { type: string }, description: Optional mounted workspace capabilities for the resolved tenant context. }
         actor:
           $ref: '#/components/schemas/CurrentActor'
         memberships:

@@ -165,6 +165,10 @@ const workpaperItemSchema = z
     statementKind: z.enum(["BALANCE_SHEET", "INCOME_STATEMENT"]),
     breakdownType: z.enum(["SECTION", "LEGACY_BUCKET_FALLBACK"]),
     isCurrentStructure: z.boolean(),
+    accountCodes: z.array(z.string().min(1)).optional(),
+    correctionRecipientId:z.string().uuid().nullish(),
+    adjustedNet: z.string().nullable().optional(), currentBasis:z.string().regex(/^[0-9a-f]{64}$/).nullable().optional(),
+    reviewedImportVersion:z.number().int().positive().nullable().optional(), correctionRecipientName:z.string().nullable().optional(), changedSources:z.array(z.string()).optional(), decisionOnCurrentBasis:z.boolean().nullable().optional(), previousReviewedAmount:z.string().nullable().optional(),
     workpaper: workpaperDetailsSchema.nullable(),
     documents: z.array(workpaperDocumentSchema),
     documentVerificationSummary: documentVerificationSummarySchema.nullable()
@@ -193,6 +197,10 @@ const workpaperMutationSuccessSchema = z
     statementKind: z.enum(["BALANCE_SHEET", "INCOME_STATEMENT"]).optional(),
     breakdownType: z.enum(["SECTION", "LEGACY_BUCKET_FALLBACK"]).optional(),
     isCurrentStructure: z.boolean(),
+    accountCodes: z.array(z.string().min(1)).optional(),
+    correctionRecipientId:z.string().uuid().nullish(),
+    adjustedNet: z.string().nullable().optional(), currentBasis:z.string().regex(/^[0-9a-f]{64}$/).nullable().optional(),
+    reviewedImportVersion:z.number().int().positive().nullable().optional(), correctionRecipientName:z.string().nullable().optional(), changedSources:z.array(z.string()).optional(), decisionOnCurrentBasis:z.boolean().nullable().optional(), previousReviewedAmount:z.string().nullable().optional(),
     workpaper: workpaperDetailsSchema.extend({
       status: makerWorkpaperStatusSchema
     }),
@@ -236,6 +244,10 @@ const workpaperReviewDecisionSuccessSchema = z
     statementKind: z.enum(["BALANCE_SHEET", "INCOME_STATEMENT"]).optional(),
     breakdownType: z.enum(["SECTION", "LEGACY_BUCKET_FALLBACK"]).optional(),
     isCurrentStructure: z.boolean(),
+    accountCodes: z.array(z.string().min(1)).optional(),
+    correctionRecipientId:z.string().uuid().nullish(),
+    adjustedNet: z.string().nullable().optional(), currentBasis:z.string().regex(/^[0-9a-f]{64}$/).nullable().optional(),
+    reviewedImportVersion:z.number().int().positive().nullable().optional(), correctionRecipientName:z.string().nullable().optional(), changedSources:z.array(z.string()).optional(), decisionOnCurrentBasis:z.boolean().nullable().optional(), previousReviewedAmount:z.string().nullable().optional(),
     workpaper: workpaperDetailsSchema.extend({
       status: workpaperStatusSchema,
       reviewComment: z.string().nullable()
@@ -263,6 +275,8 @@ export type WorkpaperDetails = z.infer<typeof workpaperDetailsSchema>;
 export type WorkpaperReadModelItem = z.infer<typeof workpaperItemSchema>;
 export type ClosingWorkpapersReadModel = z.infer<typeof closingWorkpapersSchema>;
 export type UpsertWorkpaperRequest = {
+  expectedStatus?:"DRAFT";
+  expectedBasis?:string;
   anchorCode: string;
   noteText: string;
   status: MakerWorkpaperStatus;
@@ -280,19 +294,23 @@ export type DownloadWorkpaperDocumentRequest = {
 export type ReviewDocumentVerificationDecisionRequest =
   | {
       documentId: string;
+      anchorCode?:string;
       decision: "VERIFIED";
     }
   | {
       documentId: string;
+      anchorCode?:string;
       decision: "REJECTED";
       comment: string;
     };
 export type ReviewWorkpaperDecisionRequest =
   | {
+      expectedBasis?:string;
       anchorCode: string;
       decision: "REVIEWED";
     }
   | {
+      expectedBasis?:string;
       anchorCode: string;
       decision: "CHANGES_REQUESTED";
       comment: string;
@@ -476,6 +494,8 @@ export async function upsertWorkpaper(
           "X-Tenant-Id": activeTenant.tenantId
         },
         body: JSON.stringify({
+          ...(request.expectedStatus?{expectedStatus:request.expectedStatus}:{}),
+          ...(request.expectedBasis ? {expectedBasis:request.expectedBasis}:{}),
           noteText: request.noteText,
           status: request.status,
           evidences: request.evidences
@@ -708,7 +728,7 @@ export async function reviewDocumentVerificationDecision(
           "Content-Type": "application/json",
           "X-Tenant-Id": activeTenant.tenantId
         },
-        body: JSON.stringify(body)
+        body: JSON.stringify(request.anchorCode?{...body,anchorCode:request.anchorCode}:body)
       },
       fetcher
     );
@@ -797,7 +817,7 @@ export async function reviewWorkpaperDecision(
           "Content-Type": "application/json",
           "X-Tenant-Id": activeTenant.tenantId
         },
-        body: JSON.stringify(body)
+        body: JSON.stringify(request.expectedBasis ? {...body,expectedBasis:request.expectedBasis}:body)
       },
       fetcher
     );
@@ -895,7 +915,7 @@ function isClosingWorkpapersCoherent(
 
   if (
     workpapers.summaryCounts.reviewedCount !==
-    workpapers.items.filter((item) => item.workpaper?.status === "REVIEWED").length
+    workpapers.items.filter((item) => item.workpaper?.status === "REVIEWED" && item.decisionOnCurrentBasis !== false).length
   ) {
     return false;
   }

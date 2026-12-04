@@ -399,7 +399,7 @@ function primeNominalRoute(
 }
 
 async function waitForNominalShell() {
-  expect(await screen.findByText("Dossier courant")).toBeInTheDocument();
+  expect(await screen.findByRole("main", { name: "Dossier courant" })).toBeInTheDocument();
   expect(await screen.findByText("Import balance")).toBeInTheDocument();
   expect(await screen.findByText("Mapping manuel")).toBeInTheDocument();
   expect(await screen.findByText("Etat de preparation")).toBeInTheDocument();
@@ -411,7 +411,7 @@ async function waitForNominalShell() {
   expect(await screen.findByText("Annexe minimale")).toBeInTheDocument();
 
   const user = userEvent.setup();
-  await user.click(screen.getByRole("tab", { name: "Previsualisations" }));
+  await user.click(screen.getByRole("tab", { name: "États" }));
 }
 
 function getRequestPaths(fetchMock: ReturnType<typeof vi.fn>) {
@@ -431,7 +431,7 @@ function expectNoForbiddenPaths(paths: string[]) {
 }
 
 function expectExistingBlocksVisible() {
-  expect(screen.getByText("Dossier courant")).toBeInTheDocument();
+  expect(screen.getByRole("main", { name: "Dossier courant" })).toBeInTheDocument();
   expect(screen.getByText("Import balance")).toBeInTheDocument();
   expect(screen.getByText("Mapping manuel")).toBeInTheDocument();
   expect(screen.getByText("Etat de preparation")).toBeInTheDocument();
@@ -812,6 +812,7 @@ describe("router financial statements structured", () => {
     );
 
     expect(bilanHeading).toBeInTheDocument();
+    await userEvent.setup().click(structured.getByRole("button",{name:"Résultat"}));
     expect(
       structured.getByRole("heading", { name: "Compte de resultat structure" })
     ).toBeInTheDocument();
@@ -828,8 +829,8 @@ describe("router financial statements structured", () => {
     expect(structured.getByText("Total produits")).toBeInTheDocument();
     expect(structured.getByText("Total charges")).toBeInTheDocument();
     expect(structured.getByText("Resultat net")).toBeInTheDocument();
-    expect(structured.getAllByText("CHF 10.00").length).toBeGreaterThanOrEqual(4);
-    expect(structured.getAllByText("CHF 0.00").length).toBeGreaterThanOrEqual(8);
+    expect(structured.getAllByText("10.00").length).toBeGreaterThanOrEqual(4);
+    expect(structured.getAllByText("0.00").length).toBeGreaterThanOrEqual(8);
   });
 
   it("ignores malformed taxonomyVersion and nextAction.path when the consumed subset remains valid", async () => {

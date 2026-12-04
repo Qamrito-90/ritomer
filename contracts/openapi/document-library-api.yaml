@@ -1,0 +1,133 @@
+openapi: 3.1.1
+info:
+  title: Originaux et versions des pièces
+  version: 0.1.0-candidate
+paths:
+  /api/closing-folders/{folder}/document-library:
+    get:
+      operationId: listDocumentSeries
+      parameters:
+        - {in: header, name: X-Tenant-Id, required: true, schema: {type: string, format: uuid}}
+        - {in: path, name: folder, required: true, schema: {type: string, format: uuid}}
+      security:
+        - cookieSession: []
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Résultat pour le contexte authentifié.
+          content: {application/json: {schema: {type: array, items: { $ref: "#/components/schemas/Series" }}}}
+        '400': {description: 'INVALID_TENANT_HEADER, AMBIGUOUS_CREDENTIALS or REQUEST_REJECTED.'}
+        '401': {description: 'Authentication required or SESSION_EXPIRED.'}
+        '403': {description: 'ACCESS_DENIED, ACCESS_REVOKED or CSRF_REJECTED.'}
+        '404': {description: 'Objet inconnu dans le périmètre autorisé.'}
+        '409': {description: 'Conflit de version, droits métier ou intention.'}
+    post:
+      operationId: uploadLibraryVersion
+      parameters:
+        - {in: header, name: X-Tenant-Id, required: true, schema: {type: string, format: uuid}}
+        - {in: path, name: folder, required: true, schema: {type: string, format: uuid}}
+      security:
+        - cookieSession: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content: {multipart/form-data: {schema: { $ref: "#/components/schemas/Upload" }}}
+      responses:
+        '200':
+          description: Résultat pour le contexte authentifié.
+          content: {application/json: {schema: { $ref: "#/components/schemas/Result" }}}
+        '400': {description: 'INVALID_TENANT_HEADER, AMBIGUOUS_CREDENTIALS or REQUEST_REJECTED.'}
+        '401': {description: 'Authentication required or SESSION_EXPIRED.'}
+        '403': {description: 'ACCESS_DENIED, ACCESS_REVOKED or CSRF_REJECTED.'}
+        '404': {description: 'Objet inconnu dans le périmètre autorisé.'}
+        '409': {description: 'Conflit de version, droits métier ou intention.'}
+  /api/closing-folders/{folder}/document-library/{series}/decisions:
+    post:
+      operationId: changeLibrarySeries
+      parameters:
+        - {in: header, name: X-Tenant-Id, required: true, schema: {type: string, format: uuid}}
+        - {in: path, name: folder, required: true, schema: {type: string, format: uuid}}
+        - {in: path, name: series, required: true, schema: {type: string, format: uuid}}
+      security:
+        - cookieSession: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content: {application/json: {schema: { $ref: "#/components/schemas/Decision" }}}
+      responses:
+        '200':
+          description: Résultat pour le contexte authentifié.
+          content: {application/json: {schema: { $ref: "#/components/schemas/Result" }}}
+        '400': {description: 'INVALID_TENANT_HEADER, AMBIGUOUS_CREDENTIALS or REQUEST_REJECTED.'}
+        '401': {description: 'Authentication required or SESSION_EXPIRED.'}
+        '403': {description: 'ACCESS_DENIED, ACCESS_REVOKED or CSRF_REJECTED.'}
+        '404': {description: 'Objet inconnu dans le périmètre autorisé.'}
+        '409': {description: 'Conflit de version, droits métier ou intention.'}
+components:
+  securitySchemes:
+    cookieSession: { type: apiKey, in: cookie, name: __Host-ritomer-session }
+    csrfToken: { type: apiKey, in: header, name: X-CSRF-TOKEN }
+    bearerAuth: { type: http, scheme: bearer }
+  schemas:
+    Version:
+      type: object
+      required: [id, number, name, mediaType, bytes, hash, source, uploadedAt, uploadedBy, verification]
+      properties:
+        id: {type: string, format: uuid}
+        number: {type: integer}
+        name: {type: string}
+        mediaType: {type: string}
+        bytes: {type: integer}
+        hash: {type: string}
+        source: {type: string}
+        date: {type: string, format: date}
+        uploadedAt: {type: string, format: date-time}
+        uploadedBy: {type: string, format: uuid}
+        verification: {type: string}
+    Link:
+      type: object
+      required: [workpaperId, anchorCode]
+      properties:
+        workpaperId: {type: string, format: uuid}
+        anchorCode: {type: string}
+    Series:
+      type: object
+      required: [id, revision, archived, versions, links]
+      properties:
+        id: {type: string, format: uuid}
+        revision: {type: integer}
+        archived: {type: boolean}
+        versions: {type: array, items: { $ref: "#/components/schemas/Version" }}
+        links: {type: array, items: { $ref: "#/components/schemas/Link" }}
+    Decision:
+      type: object
+      required: [commandId, expectedRevision, action, reason]
+      properties:
+        commandId: {type: string, format: uuid}
+        expectedRevision: {type: integer}
+        action: {type: string, enum: [LINK, UNLINK, MOVE, ARCHIVE]}
+        fromWorkpaperId: {type: [string, "null"], format: uuid}
+        workpaperId: {type: [string, "null"], format: uuid}
+        reason: {type: string}
+    Result:
+      type: object
+      required: [seriesId, versionId, revision]
+      properties:
+        seriesId: {type: string, format: uuid}
+        versionId: {type: string, format: uuid}
+        revision: {type: integer}
+    Upload:
+      type: object
+      required: [commandId, file, source]
+      properties:
+        commandId: {type: string, format: uuid}
+        file: {type: string, format: binary}
+        date: {type: string, format: date}
+        source: {type: string}
+        destination: {type: string, format: uuid}
+        seriesId: {type: string, format: uuid}
+        expectedRevision: {type: integer}
+        allowDuplicate: {type: boolean}
+        reason: {type: string}

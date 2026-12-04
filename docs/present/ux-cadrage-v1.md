@@ -1,5 +1,12 @@
 # UX Cadrage V1
 
+## Espace de closing sur la branche de travail 051
+
+Le portefeuille permet la recherche et le filtrage. L’ouverture d’un dossier présente la Synthèse et sept étapes. Les contrôles et la file des éléments à examiner se trouvent dans Revue. Les justifications et pièces conservent leurs décisions propres. L’annexe opérationnelle se consulte depuis États et les générations de packs sont accessibles depuis Export.
+
+Le nouvel import utilise un aperçu serveur. La confirmation de la version attendue et des octets vérifiés intervient avant enregistrement. L’affectation collective préserve l’ensemble de la sélection en cas de conflit. Le journal de bouclement dispose d’une configuration locale dédiée pour l’édition et la simulation des brouillons. La matrice 051 précise les capacités qualifiées et celles en cours.
+
+
 ## Role du document
 
 Ce document est la synthese canonique de la verite UX du present pour la V1 executable.
@@ -37,6 +44,7 @@ Il ne remplace ni la vision UX, ni le playbook UX, ni la source de verite UI. Il
 
 - Le portefeuille est l’accueil de M1. Le comptable y reconnaît son entreprise et son rôle, ouvre un dossier autorisé, reprend un point de revue, revient au portefeuille et se déconnecte. La page Paramètres et la mémorisation du dernier dossier sont reportées. Voir le [bilan de M1](../product/v1-plan.md#bilan-de-m1).
 - En developpement local, le kernel B et le coordinator C remplacent uniquement le passage par l'IdP externe. Ils ne contournent jamais les autorisations serveur et utilisent des utilisateurs synthetiques, memberships, roles et tenants existants ; l’environnement interne partagé de M1.2 utilise Google OIDC.
+- Dans le candidat UX96, la proposition apparaît dans le panneau du compte sélectionné. Une saisie de justification en cours survit à l’ajout de pièces. Lorsque la base change, la personne compare les versions avant de confirmer.
 - La carte livrée par 050 permet au comptable de suivre la mission sur le dossier synthétique. Après rechargement, il retrouve la proposition, sa version et son accord. Le compte reste libre. Le parcours métier complet du Mapping Assistant sera cadré en M4. [Bilan de M3](../product/v1-plan.md#bilan-de-m3)
 - Sur le dossier synthétique de M2, la carte affiche la provenance de la suggestion. Le comptable conserve la décision d’affectation. [Bilan de M2](../product/v1-plan.md#bilan-de-m2)
 - Les signatures UX durables restent le workbench financier, la clarte sous pression, le contexte tenant/dossier et une IA verifiable, modifiable, rejetable et tracable.
@@ -161,3 +169,10 @@ Apres `030`, les formulations qui placent strictement hors scope les surfaces fr
 ## Note de precedence
 
 En cas d'ecart, le markdown canonique du repo prime sur le Word de reference.
+
+
+## Espace de closing du candidat 051
+
+La copie locale présente Import, Mapping, Bouclement, Justifications, États, Revue et Export, avec une Synthèse de dossier. Les services du profil authentifié indiquent les capacités disponibles. La navigation vers un compte, une justification ou un pack conserve le contexte de son dossier. Les vues financières affichent la version et la devise disponibles. Une absence de source a un libellé distinct de zéro.
+
+Les capacités locales de closing ajoutent le journal d’ajustements, les exercices liés, la revue globale, les originaux documentaires versionnés et l’activité. Le référentiel, les rôles et les données déterminent quelles actions sont proposées. La spec 051 et sa matrice décrivent les implémentations, leur périmètre de recette et les limites encore ouvertes. La disponibilité déployée dépend de la version livrée et de sa configuration.

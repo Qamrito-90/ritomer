@@ -104,6 +104,7 @@ const workpaperRubricLabelsByCode: Record<string, string> = {
 };
 
 export function WorkpapersSlot({
+  visibleAnchor,
   documentDecisionDrafts,
   documentDecisionState,
   documentDownloadState,
@@ -130,6 +131,7 @@ export function WorkpapersSlot({
   workpaperDecisionState,
   workpaperDrafts
 }: {
+  visibleAnchor?: string|null;
   documentDecisionDrafts: Record<string, DocumentDecisionDraft>;
   documentDecisionState: DocumentDecisionState;
   documentDownloadState: DocumentDownloadState;
@@ -140,8 +142,8 @@ export function WorkpapersSlot({
   onDocumentDateChange: (anchorCode: string, documentDate: string) => void;
   onDocumentDecisionChange: (documentId: string, decision: string) => void;
   onDocumentDecisionCommentChange: (documentId: string, comment: string) => void;
-  onDocumentDecisionSave: (documentId: string) => void;
-  onDocumentDownload: (documentId: string) => void;
+  onDocumentDecisionSave: (documentId: string,anchorCode?:string) => void;
+  onDocumentDownload: (documentId: string, preview?:boolean, opener?:HTMLElement) => void;
   onDocumentFileChange: (anchorCode: string, event: ChangeEvent<HTMLInputElement>) => void;
   onDocumentUpload: (anchorCode: string) => void;
   onDocumentUploadSourceLabelChange: (anchorCode: string, sourceLabel: string) => void;
@@ -194,6 +196,7 @@ export function WorkpapersSlot({
 
   return (
     <WorkpapersNominalBlocks
+      visibleAnchor={visibleAnchor}
       documentDecisionDrafts={documentDecisionDrafts}
       documentDecisionState={documentDecisionState}
       documentDownloadState={documentDownloadState}
@@ -224,6 +227,7 @@ export function WorkpapersSlot({
 }
 
 function WorkpapersNominalBlocks({
+  visibleAnchor,
   documentDecisionDrafts,
   documentDecisionState,
   documentDownloadState,
@@ -250,6 +254,7 @@ function WorkpapersNominalBlocks({
   workpaperDrafts,
   workpapers
 }: {
+  visibleAnchor?: string|null;
   documentDecisionDrafts: Record<string, DocumentDecisionDraft>;
   documentDecisionState: DocumentDecisionState;
   documentDownloadState: DocumentDownloadState;
@@ -260,8 +265,8 @@ function WorkpapersNominalBlocks({
   onDocumentDateChange: (anchorCode: string, documentDate: string) => void;
   onDocumentDecisionChange: (documentId: string, decision: string) => void;
   onDocumentDecisionCommentChange: (documentId: string, comment: string) => void;
-  onDocumentDecisionSave: (documentId: string) => void;
-  onDocumentDownload: (documentId: string) => void;
+  onDocumentDecisionSave: (documentId: string,anchorCode?:string) => void;
+  onDocumentDownload: (documentId: string, preview?:boolean, opener?:HTMLElement) => void;
   onDocumentFileChange: (anchorCode: string, event: ChangeEvent<HTMLInputElement>) => void;
   onDocumentUpload: (anchorCode: string) => void;
   onDocumentUploadSourceLabelChange: (anchorCode: string, sourceLabel: string) => void;
@@ -353,7 +358,7 @@ function WorkpapersNominalBlocks({
           <p className="text-sm font-medium text-foreground">Aucune rubrique à documenter</p>
         ) : (
           <ul className="grid gap-4">
-            {workpapers.items.map((item) => {
+            {workpapers.items.filter(item => visibleAnchor === undefined || item.anchorCode === visibleAnchor).map((item) => {
               const draft = getWorkpaperDraft(workpaperDrafts, item);
               const documentUploadDraft = getDocumentUploadDraft(documentUploadDrafts, item);
               const itemReadOnlyMessage = getCurrentWorkpaperReadOnlyMessage(
@@ -373,6 +378,7 @@ function WorkpapersNominalBlocks({
                 <li key={`${item.anchorCode}-current`}>
                   <WorkpaperCard
                     controlsDisabled={makerControlsDisabled}
+                    noteDisabled={makerControlsDisabled && !(mutationState.kind==="submitting" && mutationState.automaticAnchor===item.anchorCode && item.workpaper?.status==="DRAFT" && item.currentBasis && draft.status==="DRAFT")}
                     documentDecisionControlsDisabled={documentDecisionControlsDisabled}
                     documentDecisionDrafts={documentDecisionDrafts}
                     documentDecisionState={documentDecisionState}
@@ -467,7 +473,7 @@ function WorkpapersNominalBlocks({
 }
 
 function WorkpaperCard({
-  controlsDisabled = false,
+  controlsDisabled = false,noteDisabled,
   documentDecisionControlsDisabled = false,
   documentDecisionDrafts = {},
   documentDecisionState = { kind: "idle" },
@@ -502,7 +508,7 @@ function WorkpaperCard({
   workpaperDecisionDrafts = {},
   workpaperDecisionState = { kind: "idle" }
 }: {
-  controlsDisabled?: boolean;
+  controlsDisabled?: boolean;noteDisabled?:boolean;
   documentDecisionControlsDisabled?: boolean;
   documentDecisionDrafts?: Record<string, DocumentDecisionDraft>;
   documentDecisionState?: DocumentDecisionState;
@@ -517,8 +523,8 @@ function WorkpaperCard({
   onDocumentDateChange?: (anchorCode: string, documentDate: string) => void;
   onDocumentDecisionChange?: (documentId: string, decision: string) => void;
   onDocumentDecisionCommentChange?: (documentId: string, comment: string) => void;
-  onDocumentDecisionSave?: (documentId: string) => void;
-  onDocumentDownload?: (documentId: string) => void;
+  onDocumentDecisionSave?: (documentId: string,anchorCode?:string) => void;
+  onDocumentDownload?: (documentId: string, preview?:boolean, opener?:HTMLElement) => void;
   onDocumentFileChange?: (anchorCode: string, event: ChangeEvent<HTMLInputElement>) => void;
   onDocumentUpload?: (anchorCode: string) => void;
   onDocumentUploadSourceLabelChange?: (anchorCode: string, sourceLabel: string) => void;
@@ -653,6 +659,12 @@ function WorkpaperCard({
           </div>
         </div>
         <ReadonlyFactList facts={facts} />
+        {item.adjustedNet != null && <p>Solde du périmètre · {item.adjustedNet}</p>}
+        {item.reviewedImportVersion && <p>Revue enregistrée sur la balance v{item.reviewedImportVersion}{item.decisionOnCurrentBasis ? " · dépendances du poste inchangées" : ""}</p>}
+        {item.correctionRecipientId && <p>Correction adressée au préparateur · {item.correctionRecipientName || "Nom indisponible"}</p>}
+        {item.accountCodes?.length ? <p>Comptes contributeurs · {item.accountCodes.join(", ")}</p> : null}
+        {item.decisionOnCurrentBasis === false && <p role="status">À revoir · {item.changedSources?.length ? item.changedSources.join(" · ") : "La base de la décision précédente a changé ou reste à établir."}
+          {item.previousReviewedAmount != null && " Solde précédent " + item.previousReviewedAmount + "."}</p>}
 
         {item.workpaper !== null ? (
           <div className="grid gap-2 rounded-md border border-border bg-muted/30 p-3">
@@ -694,7 +706,7 @@ function WorkpaperCard({
               </label>
               <textarea
                 className="min-h-28 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground disabled:cursor-not-allowed disabled:bg-muted"
-                disabled={controlsDisabled}
+                disabled={noteDisabled??controlsDisabled}
                 id={`workpaper-note-${item.anchorCode}`}
                 onChange={(event) => {
                   onNoteChange(item.anchorCode, event.currentTarget.value);
@@ -725,7 +737,10 @@ function WorkpaperCard({
                 </select>
               </div>
 
-              <Button
+              {draft.comparisonRequired ? <button type="button" className="underline"
+                onClick={() => document.getElementById("workpaper-conflict-"+item.anchorCode)?.focus()}>
+                Comparer mon texte à la version relue
+              </button> : <Button
                 aria-describedby={saveDisabledReasonId}
                 disabled={controlsDisabled || saveDisabled}
                 onClick={() => {
@@ -734,7 +749,7 @@ function WorkpaperCard({
                 type="button"
               >
                 Enregistrer la justification
-              </Button>
+              </Button>}
               {saveDisabledReason !== null ? (
                 <p
                   className="text-sm font-medium text-muted-foreground"
@@ -764,6 +779,7 @@ function WorkpaperCard({
                   Fichier justificatif
                 </label>
                 <Input
+                  multiple
                   accept={documentUploadInputAccept}
                   disabled={controlsDisabled}
                   id={`workpaper-document-file-${item.anchorCode}`}
@@ -811,6 +827,7 @@ function WorkpaperCard({
               </div>
 
               <div aria-live="polite" className="grid gap-2">
+                {documentUploadDraft.files && documentUploadDraft.files.length>1 && <ul aria-label="Fichiers préparés">{documentUploadDraft.files.map((f,i)=><li key={i}>{f.name}</li>)}</ul>}
                 {documentUploadStatusLines.map((line) => (
                   <p
                     className="text-sm font-medium text-foreground"
@@ -829,7 +846,7 @@ function WorkpaperCard({
                   }}
                   type="button"
                 >
-                  Ajouter la piece
+                  {documentUploadDraft.selectedFileCount>1 && documentUploadDraft.sourceLabel.trim()?"Ajouter les "+documentUploadDraft.selectedFileCount+" pièces":"Ajouter la piece"}
                 </Button>
               </div>
             </div>
@@ -1006,7 +1023,7 @@ function WorkpaperCard({
                     : `document-decision-reason-${documentId}`;
 
                 return (
-                  <li key={`${item.anchorCode}-${index}-${document.fileName}`}>
+                  <li key={`${item.anchorCode}-${index}-${document.fileName}`} id={getReadableDocumentId(document) ? "review-doc-"+getReadableDocumentId(document) : undefined} tabIndex={-1}>
                     <div className="grid gap-3 rounded-lg border bg-background/80 p-4">
                       <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(12rem,auto)] md:items-start">
                         <div className="min-w-0">
@@ -1029,6 +1046,7 @@ function WorkpaperCard({
 
                       {canRenderDownloadButton ? (
                         <div>
+                          {["application/pdf","image/png","image/jpeg","image/webp"].includes(document.mediaType??"") && <Button type="button" disabled={downloadControlsDisabled} onClick={event=>onDocumentDownload(documentId,true,event.currentTarget)}>Consulter la pièce</Button>}
                           <Button
                             disabled={downloadControlsDisabled}
                             onClick={() => {
@@ -1107,7 +1125,7 @@ function WorkpaperCard({
                                 !canSubmitDocumentDecision(documentDecisionDraft)
                               }
                               onClick={() => {
-                                void onDocumentDecisionSave(documentId);
+                                void onDocumentDecisionSave(documentId,item.anchorCode);
                               }}
                               type="button"
                             >
@@ -1180,9 +1198,13 @@ function WorkpaperCard({
 }
 
 function getWorkpapersDocumentCounts(items: WorkpaperReadModelItem[]) {
+  const seen = new Set<string>();
   return items.reduce(
     (counts, item) => {
       for (const document of item.documents) {
+        const id = getReadableDocumentId(document);
+        if (id && seen.has(id)) continue;
+        if (id) seen.add(id);
         counts.total += 1;
 
         if (document.verificationStatus === "UNVERIFIED") {
@@ -1421,7 +1443,7 @@ function WorkpaperMutationStatus({ state }: { state: WorkpaperMutationState }) {
         <div aria-live="polite" className="grid gap-2">
           <p className="label-eyebrow">Etat visible</p>
           <p className="text-lg font-semibold text-foreground">
-            justification enregistree avec succes
+            {state.refreshFailed ? "Envoi accepté, version enregistrée à relire." : "justification enregistree avec succes"}
           </p>
           {state.refreshFailed ? (
             <p className="text-sm font-medium text-foreground">

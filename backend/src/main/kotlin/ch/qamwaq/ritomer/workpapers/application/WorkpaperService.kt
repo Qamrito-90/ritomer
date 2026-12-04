@@ -70,7 +70,11 @@ data class WorkpaperItem(
   val isCurrentStructure: Boolean,
   val workpaper: WorkpaperDetails?,
   val documents: List<DocumentSummary>,
-  val documentVerificationSummary: DocumentVerificationSummary?
+  val documentVerificationSummary: DocumentVerificationSummary?,
+  val accountCodes: List<String> = emptyList(),
+  val adjustedNet: String? = null, val currentBasis: String? = null, val correctionOpen: Boolean = false, val correctionRequestId:String?=null,
+  val decisionOnCurrentBasis: Boolean? = null, val previousReviewedAmount: String? = null, val correctionRecipientId:UUID? = null,
+  val dependencyBasis: String? = null, val reviewedImportVersion: Int? = null, val correctionRecipientName: String? = null, val changedSources: List<String> = emptyList()
 )
 
 data class WorkpaperDetails(
@@ -115,7 +119,7 @@ data class WorkpaperNextAction(
 data class WorkpaperUpsertCommand(
   val noteText: String,
   val status: WorkpaperStatus,
-  val evidences: List<WorkpaperEvidenceCommand>
+  val evidences: List<WorkpaperEvidenceCommand>, val expectedBasis: String? = null, val expectedStatus: WorkpaperStatus? = null
 )
 
 data class WorkpaperEvidenceCommand(
@@ -131,7 +135,7 @@ data class WorkpaperEvidenceCommand(
 
 data class WorkpaperReviewDecisionCommand(
   val decision: WorkpaperStatus,
-  val comment: String?
+  val comment: String?, val expectedBasis: String? = null
 )
 
 data class WorkpaperMutationResult(
@@ -152,8 +156,10 @@ class WorkpaperService(
   private val workpaperRepository: WorkpaperRepository,
   private val documentRepository: DocumentRepository,
   private val auditTrail: AuditTrail,
-  private val auditCorrelationContextProvider: AuditCorrelationContextProvider
+  private val auditCorrelationContextProvider: AuditCorrelationContextProvider,
+  private val reviewBasis: WorkpaperReviewBasis? = null
 ) {
+  @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
   fun getWorkpapers(access: TenantAccessContext, closingFolderId: UUID): ClosingWorkpapers {
     requireAnyRole(access, READ_ROLES, "workpapers read")
 
@@ -165,16 +171,43 @@ class WorkpaperService(
       .mapValues { (_, documents) -> documents.map { it.toSummary() } }
     val currentAnchorCodes = currentAnchors.anchors.asSequence().map { it.code }.toSet()
 
+    val recipients = reviewBasis?.recipients(access.tenantId,closingFolderId).orEmpty()
+    val openCorrections = reviewBasis?.openCorrections(access.tenantId,closingFolderId).orEmpty()
+    val decisions = reviewBasis?.latest(access.tenantId, closingFolderId).orEmpty()
     val items = currentAnchors.anchors.map { anchor ->
       val workpaper = persistedByAnchorCode[anchor.code]
       val documents = workpaper?.let { documentsByWorkpaperId[it.id].orEmpty() }.orEmpty()
+      val basis = workpaperHash(anchor, workpaper, documents)
+      val record = workpaper?.let { decisions[it.id] }
+      val dependency = workpaperHash(anchor, workpaper, documents, anchor.dependencyHash)
+      val covered = basis != null && record.covers(basis, dependency)
       WorkpaperItem(
+        dependencyBasis=dependency, reviewedImportVersion=record?.takeIf { it.decision=="REVIEWED" }?.importVersion,
+        correctionRecipientId=workpaper?.let { recipients[it.id]?.id },
+        correctionRecipientName=workpaper?.let { recipients[it.id]?.displayName },
+        correctionRequestId=workpaper?.let { openCorrections[it.id] },
+        correctionOpen = workpaper?.status == WorkpaperStatus.CHANGES_REQUESTED || workpaper?.id in openCorrections,
+        currentBasis = basis, adjustedNet = anchor.statementAmount(),
+        decisionOnCurrentBasis = if (basis != null && workpaper?.status == WorkpaperStatus.REVIEWED) covered else null,
+        changedSources = if (record?.decision == "REVIEWED" && basis != null && !covered) buildList {
+          if (record.importVersion != currentAnchors.latestImportVersion) add("Balance v" + record.importVersion + " → v" + currentAnchors.latestImportVersion)
+          if (record.taxonomyVersion != currentAnchors.taxonomyVersion) add("Référentiel v" + record.taxonomyVersion + " → v" + currentAnchors.taxonomyVersion)
+          if (anchor.adjustedNet?.compareTo(record.amount.toBigDecimal()) != 0) add("Solde de la rubrique modifié")
+          if (record.note != workpaper.noteText) add("Texte de justification modifié")
+          val prior = record.documents.map { it.split('/') }
+          val current = documents.associateBy { it.id.toString() }
+          if (prior.map { it[0] }.toSet() != current.keys || prior.any { it.size >= 2 && current[it[0]]?.checksumSha256 != it[1] }) add("Pièces justificatives modifiées")
+          if (prior.any { it.size >= 3 && current[it[0]]?.let { doc -> doc.verificationStatus.name != it[2] } == true }) add("Vérification des pièces modifiée")
+          if (isEmpty()) add("La base du poste a changé. Le détail historique de la modification est indisponible.")
+        } else emptyList(),
+        previousReviewedAmount = record?.takeIf { it.decision == "REVIEWED" }?.let { anchor.statementAmount(it.amount.toBigDecimal()) },
         anchorCode = anchor.code,
         anchorLabel = anchor.label,
         summaryBucketCode = anchor.summaryBucketCode,
         statementKind = anchor.statementKind.name,
         breakdownType = anchor.breakdownType.name,
         isCurrentStructure = true,
+        accountCodes = anchor.accountCodes,
         workpaper = workpaper?.toDetails(),
         documents = documents,
         documentVerificationSummary = workpaper?.let { summarizeDocuments(documents) }
@@ -187,6 +220,8 @@ class WorkpaperService(
       .map {
         val documents = documentsByWorkpaperId[it.id].orEmpty()
         WorkpaperItem(
+          correctionRecipientId=recipients[it.id]?.id, correctionRecipientName=recipients[it.id]?.displayName, correctionRequestId=openCorrections[it.id],
+          correctionOpen = it.status == WorkpaperStatus.CHANGES_REQUESTED || it.id in openCorrections,
           anchorCode = it.anchorCode,
           anchorLabel = it.anchorLabel,
           summaryBucketCode = it.summaryBucketCode,
@@ -201,7 +236,7 @@ class WorkpaperService(
 
     val withWorkpaperCount = items.count { it.workpaper != null }
     val readyForReviewCount = items.count { it.workpaper?.status == WorkpaperStatus.READY_FOR_REVIEW }
-    val reviewedCount = items.count { it.workpaper?.status == WorkpaperStatus.REVIEWED }
+    val reviewedCount = items.count { it.workpaper?.status == WorkpaperStatus.REVIEWED && it.decisionOnCurrentBasis != false }
 
     return ClosingWorkpapers(
       closingFolderId = closingFolderId,
@@ -237,6 +272,7 @@ class WorkpaperService(
       throw WorkpaperBadRequestException("status is not accepted by maker upsert.")
     }
 
+    reviewBasis?.lock(access.tenantId, closingFolderId)
     val controls = controlsAccess.getSnapshot(access, closingFolderId)
     ensureWritable(controls)
     val anchorProjection = workpaperAnchorAccess.getCurrentAnchors(access.tenantId, closingFolderId)
@@ -245,9 +281,20 @@ class WorkpaperService(
     val normalizedEvidences = normalizeEvidenceCommands(command.evidences)
     val existing = workpaperRepository.findByAnchorCode(access.tenantId, closingFolderId, normalizedAnchorCode)
 
+    val docsBefore = existing?.let { documentRepository.findByWorkpaper(access.tenantId, it.id).map { doc -> doc.toSummary() } }.orEmpty()
+    val hashBefore = workpaperHash(anchor, existing, docsBefore)
+    if (command.expectedStatus != null && (command.expectedStatus != WorkpaperStatus.DRAFT ||
+        command.status != WorkpaperStatus.DRAFT || command.expectedBasis == null || existing?.status != WorkpaperStatus.DRAFT)) {
+      throw WorkpaperConflictException("La note ne peut plus être enregistrée automatiquement sur ce brouillon.")
+    }
+    checkExpectedBasis(hashBefore, command.expectedBasis)
+    val reprepare = hashBefore != null && existing?.status == WorkpaperStatus.REVIEWED &&
+      !reviewBasis?.latest(access.tenantId, closingFolderId)?.get(existing.id).covers(hashBefore, workpaperHash(anchor, existing, docsBefore, anchor.dependencyHash))
+
     if (existing == null) {
       val created = newWorkpaper(access, closingFolderId, anchorProjection, anchor, normalizedNoteText, command.status, normalizedEvidences)
       val persisted = workpaperRepository.create(created)
+      persistBasis(access, persisted, anchor, emptyList(), anchorProjection)
       appendCreatedAudit(access, persisted)
       return WorkpaperMutationResult(persisted.toCurrentItem(anchor, emptyList()), WorkpaperMutationOutcome.CREATED)
     }
@@ -257,28 +304,30 @@ class WorkpaperService(
       status = command.status,
       evidences = normalizedEvidences.toDomainEvidences(access.tenantId, existing.id, existing.evidences)
     )
-    if (existing.sameMakerContentAs(desired)) {
+    if (!reprepare && existing.sameMakerContentAs(desired)) {
       val documents = documentRepository.findByWorkpaper(access.tenantId, existing.id).map { it.toSummary() }
       return WorkpaperMutationResult(
         existing.toCurrentItem(anchor, documents),
         WorkpaperMutationOutcome.NOOP
       )
     }
-    if (existing.status !in MAKER_EDITABLE_STATUSES) {
+    if (!reprepare && existing.status !in MAKER_EDITABLE_STATUSES) {
       throw WorkpaperConflictException("workpaper status does not allow maker-side edits.")
     }
-    if (!WorkpaperStatusTransitions.isAllowedTransition(existing.status, command.status)) {
+    if (!reprepare && !WorkpaperStatusTransitions.isAllowedTransition(existing.status, command.status)) {
       throw WorkpaperConflictException("workpaper status transition is not allowed.")
     }
 
     val updated = workpaperRepository.update(
       desired.copy(
+        reviewedAt = null, reviewedByUserId = null, reviewComment = null,
         updatedAt = OffsetDateTime.now(ZoneOffset.UTC),
         updatedByUserId = access.actorUserId,
         basisImportVersion = anchorProjection.requiredLatestImportVersion(),
         basisTaxonomyVersion = anchorProjection.taxonomyVersion
       )
     )
+    persistBasis(access, updated, anchor, docsBefore, anchorProjection)
     appendUpdatedAudit(access, before = existing, after = updated)
     val documents = documentRepository.findByWorkpaper(access.tenantId, updated.id).map { it.toSummary() }
     return WorkpaperMutationResult(
@@ -305,6 +354,7 @@ class WorkpaperService(
       else -> throw WorkpaperBadRequestException("decision is not accepted by review-decision.")
     }
 
+    reviewBasis?.lock(access.tenantId, closingFolderId)
     val controls = controlsAccess.getSnapshot(access, closingFolderId)
     ensureWritable(controls)
     val anchorProjection = workpaperAnchorAccess.getCurrentAnchors(access.tenantId, closingFolderId)
@@ -314,6 +364,11 @@ class WorkpaperService(
       ?: throw WorkpaperNotFoundException("workpaper not found for current anchor.")
     val documents = documentRepository.findByWorkpaper(access.tenantId, existing.id).map { it.toSummary() }
 
+    val sourceHash = workpaperHash(anchor, existing, documents)
+    checkExpectedBasis(sourceHash, command.expectedBasis)
+    if (existing.status == WorkpaperStatus.REVIEWED && sourceHash != null &&
+        !reviewBasis?.latest(access.tenantId, closingFolderId)?.get(existing.id).covers(sourceHash, workpaperHash(anchor, existing, documents, anchor.dependencyHash)))
+      throw WorkpaperConflictException("La justification doit être préparée sur sa nouvelle base.")
     val sameStatus = existing.status == command.decision
     val sameComment = existing.reviewComment == normalizedComment
     if (sameStatus && sameComment) {
@@ -343,11 +398,24 @@ class WorkpaperService(
         updatedByUserId = access.actorUserId
       )
     )
+    persistBasis(access, updated, anchor, documents, anchorProjection)
     appendReviewAudit(access, before = existing, after = updated)
     return WorkpaperMutationResult(
       updated.toCurrentItem(anchor, documents),
       WorkpaperMutationOutcome.UPDATED
     )
+  }
+
+  private fun checkExpectedBasis(current: String?, expected: String?) {
+    if (current != expected) throw WorkpaperConflictException("La source a changé. Relisez la justification.")
+  }
+
+  private fun persistBasis(access: TenantAccessContext, item: Workpaper, anchor: CurrentWorkpaperAnchor, docs: List<DocumentSummary>, projection: CurrentWorkpaperAnchorProjection) {
+    val basis = workpaperHash(anchor, item, docs) ?: return
+    checkNotNull(reviewBasis).record(access.tenantId, item.closingFolderId, WorkpaperBasisRecord(item.id,item.updatedAt,
+      access.actorUserId,item.status.name,basis,checkNotNull(anchor.adjustedNet).toPlainString(),checkNotNull(projection.latestImportVersion),
+      projection.taxonomyVersion,item.noteText,item.reviewComment,docs.map { it.id.toString() + "/" + it.checksumSha256 + "/" + it.verificationStatus.name },
+      workpaperHash(anchor, item, docs, anchor.dependencyHash)))
   }
 
   private fun newWorkpaper(
@@ -442,6 +510,7 @@ class WorkpaperService(
   }
 
   private fun appendReviewAudit(access: TenantAccessContext, before: Workpaper, after: Workpaper) {
+    val recipient = if (after.status == WorkpaperStatus.CHANGES_REQUESTED) reviewBasis?.submission(access.tenantId, after.closingFolderId, after.id) else null
     auditTrail.append(
       AppendAuditEventCommand(
         tenantId = access.tenantId,
@@ -459,7 +528,7 @@ class WorkpaperService(
           "reviewComment" to mapOf("before" to before.reviewComment, "after" to after.reviewComment),
           "reviewedAt" to after.reviewedAt?.toString(),
           "reviewedByUserId" to after.reviewedByUserId?.toString()
-        )
+        ) + (recipient?.let { mapOf("correctionRecipientId" to it.actor.toString(), "submissionEventId" to it.event.toString()) } ?: emptyMap())
       )
     )
   }
@@ -544,6 +613,8 @@ class WorkpaperService(
       statementKind = anchor.statementKind.name,
       breakdownType = anchor.breakdownType.name,
       isCurrentStructure = true,
+      accountCodes = anchor.accountCodes, adjustedNet = anchor.statementAmount(),
+      currentBasis = workpaperHash(anchor, this, documents),
       workpaper = toDetails(),
       documents = documents,
       documentVerificationSummary = summarizeDocuments(documents)

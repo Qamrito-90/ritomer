@@ -26,7 +26,7 @@ data class ProjectedManualMappingLine(
 data class ProjectedManualMappingEntry(
   val accountCode: String,
   val targetCode: String,
-  val summaryBucketCode: String
+  val summaryBucketCode: String, val id: UUID? = null
 )
 
 data class ProjectedManualMappingSummary(
@@ -77,7 +77,7 @@ class DerivedManualMappingAccess(
         ProjectedManualMappingEntry(
           accountCode = it.accountCode,
           targetCode = it.targetCode,
-          summaryBucketCode = target.summaryBucketCode
+          summaryBucketCode = target.summaryBucketCode, id = it.id
         )
       }
 

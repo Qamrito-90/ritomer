@@ -418,3 +418,12 @@ async function readJsonBody(response: Response) {
     return undefined;
   }
 }
+
+export async function readDecisionReceipt(folder:string,account:string,tenant:ActiveTenant,key:string,decision:MappingSuggestionDecision):Promise<MappingSuggestionDecisionResult | "absent" | null> {
+  try {
+    const res=await requestJson("/api/closing-folders/"+encodeURIComponent(folder)+"/mappings/suggestions/"+encodeURIComponent(account)+"/decision",{
+      headers:{"X-Tenant-Id":tenant.tenantId,"Idempotency-Key":key},cache:"no-store"});
+    if(res.status===404)return "absent";
+    return res.ok?parseMappingSuggestionDecisionResult(await readJsonBody(res),account,decision):null;
+  } catch {return null;}
+}

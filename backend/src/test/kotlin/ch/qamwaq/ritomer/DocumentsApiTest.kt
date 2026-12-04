@@ -116,8 +116,10 @@ class DocumentsApiTest {
     }.andExpect { status { isUnauthorized() } }
   }
 
-  @Test
-  fun `upload accepts pdf and get endpoints stay silent in audit across current and stale`() {
+  @org.junit.jupiter.params.ParameterizedTest
+  @org.junit.jupiter.params.provider.NullSource
+  @org.junit.jupiter.params.provider.ValueSource(strings = ["2024-12-31"])
+  fun `upload accepts pdf and get endpoints stay silent in audit across current and stale`(date: String?) {
     val tenantId = uuid("11111111-1111-1111-1111-111111111111")
     val closingFolder = seedClosingFolder(tenantId)
     seedMembership("user-123", tenantId, TenantRole.ACCOUNTANT)
@@ -135,16 +137,23 @@ class DocumentsApiTest {
       multipart("/api/closing-folders/${closingFolder.id}/workpapers/BS.ASSET.CURRENT_SECTION/documents")
         .file(pdfFile("  support.pdf  ", "hello-pdf"))
         .param("sourceLabel", " ERP ")
-        .param("documentDate", "2024-12-31")
+        .apply { date?.let { param("documentDate", it) } }
         .header(ACTIVE_TENANT_HEADER, tenantId.toString())
         .with(actorJwt("user-123"))
     ).andExpect(
       org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isCreated
     ).andReturn()
 
-    val createdDocumentId = UUID.fromString(
-      objectMapper.readTree(uploadResult.response.contentAsString).get("id").asText()
-    )
+    fun checkUnverifiedDocument(document: com.fasterxml.jackson.databind.JsonNode) {
+      for (key in listOf("reviewComment", "reviewedAt", "reviewedByUserId")) {
+        assertThat(document.path(key).isNull).describedAs(key).isTrue()
+      }
+      if (date == null) assertThat(document.path("documentDate").isNull).isTrue()
+      else assertThat(document.path("documentDate").asText()).isEqualTo(date)
+    }
+    val uploaded = objectMapper.readTree(uploadResult.response.contentAsString)
+    checkUnverifiedDocument(uploaded)
+    val createdDocumentId = UUID.fromString(uploaded.get("id").asText())
 
     assertThat(auditTestStore.auditEvents()).hasSize(1)
     assertThat(auditTestStore.auditEvents().single().command.action).isEqualTo(DOCUMENT_CREATED_ACTION)
@@ -160,7 +169,7 @@ class DocumentsApiTest {
       jsonPath("$.items[0].documents[0].verificationStatus") { value("UNVERIFIED") }
       jsonPath("$.items[0].documentVerificationSummary.documentsCount") { value(1) }
       jsonPath("$.items[0].documentVerificationSummary.unverifiedCount") { value(1) }
-    }
+    }.andReturn().also { checkUnverifiedDocument(objectMapper.readTree(it.response.contentAsString).at("/items/0/documents/0")) }
 
     mockMvc.get("/api/closing-folders/${closingFolder.id}/workpapers/BS.ASSET.CURRENT_SECTION/documents") {
       header(ACTIVE_TENANT_HEADER, tenantId.toString())
@@ -171,7 +180,7 @@ class DocumentsApiTest {
       jsonPath("$.documents.length()") { value(1) }
       jsonPath("$.documents[0].fileName") { value("support.pdf") }
       jsonPath("$.documents[0].verificationStatus") { value("UNVERIFIED") }
-    }
+    }.andReturn().also { checkUnverifiedDocument(objectMapper.readTree(it.response.contentAsString).at("/documents/0")) }
 
     val currentContent = mockMvc.get("/api/closing-folders/${closingFolder.id}/documents/$createdDocumentId/content") {
       header(ACTIVE_TENANT_HEADER, tenantId.toString())

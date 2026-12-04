@@ -14,7 +14,14 @@ import {
   type ExportPackListState
 } from "../lib/api/exports";
 
+type ExportContext = {journalRevision?:number|null;archived:boolean;writable:boolean;ready:boolean|null;importVersion:number|null;taxonomyVersion?:number|null;period:string};
 type ExportAuditPackPanelProps = {
+  activity?:(id:string)=>React.ReactNode;
+  onCount?:(count:number|null)=>void;
+  review?: {label:string; blockers:string[]; open:()=>void};
+  context?: ExportContext;
+  requestedPack?: string|null;
+  revisionPanel?:(packs:ExportPack[])=>React.ReactNode;
   activeTenant: ActiveTenant;
   closingFolderId: string;
   onExportPackCreateSucceeded?: () => void;
@@ -43,14 +50,18 @@ const localDateTimeFormatter = new Intl.DateTimeFormat("fr-CH", {
 export function ExportAuditPackPanel({
   activeTenant,
   closingFolderId,
-  onExportPackCreateSucceeded
+  onExportPackCreateSucceeded, context, requestedPack,revisionPanel,activity,review,onCount
 }: ExportAuditPackPanelProps) {
+  const blocked = context && (context.archived || !context.writable || context.ready!==true);
   const [listState, setListState] = useState<ExportPackListState>({ kind: "loading" });
+  useEffect(()=>{onCount?.(listState.kind==="ready"?listState.exportPacks.length:null);},[onCount,listState]);
   const [createState, setCreateState] = useState<CreateUiState>({ kind: "idle" });
   const [downloadState, setDownloadState] = useState<DownloadUiState>({ kind: "idle" });
   const createInFlightRef = useRef(false);
   const downloadInFlightByPackRef = useRef<Map<string, symbol>>(new Map());
   const createAttemptKeyRef = useRef<string | null>(null);
+  const matchingPack = requestedPack && listState.kind === "ready" && listState.exportPacks.some(p=>p.exportPackId===requestedPack) ? requestedPack : null;
+  useEffect(()=>{if (matchingPack) document.getElementById("closing-pack-"+matchingPack)?.focus();},[matchingPack]);
 
   useEffect(() => {
     let cancelled = false;
@@ -76,6 +87,7 @@ export function ExportAuditPackPanel({
     const refreshedState = await loadExportPacksShellState(closingFolderId, activeTenant);
 
     if (refreshedState.kind !== "ready") {
+      setListState(refreshedState);
       setCreateState({ kind: "success", replayed, refreshFailed: true });
       return;
     }
@@ -85,7 +97,7 @@ export function ExportAuditPackPanel({
   }
 
   async function handleCreateExportPack() {
-    if (createInFlightRef.current) {
+    if (blocked || createInFlightRef.current) {
       return;
     }
 
@@ -185,9 +197,19 @@ export function ExportAuditPackPanel({
           </p>
         </div>
 
+        {context && <div className="grid gap-2"><p>{context.period} · {context.archived?"Dossier archivé":"Dossier ouvert"}</p>
+          <p>{!context.writable ? "La génération est réservée au préparateur habilité." : context.archived ? "Les packs existants restent disponibles." :
+            context.ready===true ? "Les contrôles de préparation sont prêts." : context.ready===null ? "Préparation indisponible." : "Traitez les points bloquants dans Revue."}</p>
+          {review && <div><p>Revue humaine · {review.label}</p>
+            {!!review.blockers.length && <ul>{review.blockers.map(blocker => <li key={blocker}>{blocker}</li>)}</ul>}
+            <button type="button" onClick={review.open}>Consulter la revue du dossier</button></div>}
+          <details><summary>Contenu du ZIP</summary><ul><li>Manifeste, contrôles, synthèse et états structurés</li>
+            <li>Justifications courantes enregistrées, décisions et pièces originales liées</li>
+            {typeof context.journalRevision==="number" && context.journalRevision>0 && <li>Journal des écritures appliquées et contrepassations</li>}</ul>
+            <p>Les brouillons de bouclement et les anciennes justifications sont exclus de cette version du pack.</p></details></div>}
         <div className="flex flex-wrap items-center gap-3">
           <Button
-            disabled={createState.kind === "submitting"}
+            disabled={blocked || createState.kind === "submitting"}
             onClick={() => {
               void handleCreateExportPack();
             }}
@@ -201,7 +223,10 @@ export function ExportAuditPackPanel({
           <CreateExportPackStatus state={createState} />
         </div>
 
-        <ExportPackList
+        {requestedPack && listState.kind==="ready" && !matchingPack && <p role="status">Ce pack est indisponible dans le dossier courant.</p>}
+        {listState.kind==="ready" && revisionPanel?.(listState.exportPacks)}
+        <ExportPackList activity={activity}
+          context={context}
           downloadState={downloadState}
           onDownload={handleDownloadExportPack}
           state={listState}
@@ -212,10 +237,12 @@ export function ExportAuditPackPanel({
 }
 
 function ExportPackList({
-  downloadState,
+  context, downloadState,activity,
   onDownload,
   state
 }: {
+  activity?:(id:string)=>React.ReactNode;
+  context?: ExportContext;
   downloadState: DownloadUiState;
   onDownload: (exportPack: ExportPack) => void;
   state: ExportPackListState;
@@ -248,7 +275,7 @@ function ExportPackList({
       </p>
       <ul className="grid gap-4">
         {state.exportPacks.map((exportPack) => (
-          <li key={exportPack.exportPackId}>
+          <li key={exportPack.exportPackId} tabIndex={-1} id={"closing-pack-"+exportPack.exportPackId}>
             <article
               aria-busy={
                 downloadState.kind === "submitting" &&
@@ -257,7 +284,10 @@ function ExportPackList({
               className="grid gap-4 rounded-lg border bg-background/80 p-4"
             >
               <div className="grid gap-2">
-                <p className="text-sm font-semibold text-foreground">{exportPack.fileName}</p>
+                <p className="text-sm font-semibold text-foreground">{exportPack.fileName}</p>{activity?.(exportPack.exportPackId)}
+                {context?.importVersion && <p>{context.importVersion!==exportPack.basisImportVersion ||
+                  (context.taxonomyVersion && context.taxonomyVersion!==exportPack.basisTaxonomyVersion) || (context.journalRevision != null && context.journalRevision!==(exportPack.basisJournalRevision??0)) ? "Base différente du dossier courant" :
+                  "Version d’import identique"} · Balance v{exportPack.basisImportVersion}</p>}
                 <ExportPackFacts
                   exportPack={exportPack}
                   technicalLines={[
@@ -374,6 +404,7 @@ function ExportPackFacts({
     <div className="grid gap-3">
       <dl className="grid gap-3 md:grid-cols-2">
         <FactItem label="Taille" value={formatByteSize(exportPack.byteSize)} />
+        <FactItem label="Généré par" value={exportPack.createdByDisplayName??"Nom indisponible"} />
         <FactItem label="Cree le" value={formatDateTime(exportPack.createdAt)} />
         <FactItem label="Version import de base" value={`Version ${exportPack.basisImportVersion}`} />
         <FactItem

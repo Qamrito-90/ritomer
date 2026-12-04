@@ -25,6 +25,7 @@ import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RequestPart
 import org.springframework.web.bind.annotation.RestController
 import org.springframework.web.multipart.MultipartFile
@@ -39,13 +40,24 @@ class BalanceImportController(
   @PostMapping(consumes = [MediaType.MULTIPART_FORM_DATA_VALUE])
   fun create(
     @PathVariable closingFolderId: UUID,
-    @RequestPart("file") file: MultipartFile
+    @RequestPart("file") file: MultipartFile,
+    @RequestParam(required = false) expectedBase: Int?,
+    @RequestParam(required = false) expectedDigest: String?,
+    @RequestParam(required=false) currency:String?=null,@RequestParam(required=false) currencyBinding:String?=null
   ): ResponseEntity<CreatedBalanceImportResponse> {
-    val created = balanceImportService.create(resolveTenantAccess(), closingFolderId, file)
+    val created = balanceImportService.create(resolveTenantAccess(), closingFolderId, file, expectedBase, expectedDigest,currency,currencyBinding)
 
     return ResponseEntity
       .created(URI.create("/api/closing-folders/$closingFolderId/imports/balance/versions/${created.balanceImport.version}"))
       .body(created.toResponse())
+  }
+
+  @PostMapping("/preview", consumes = [MediaType.MULTIPART_FORM_DATA_VALUE])
+  fun preview(@PathVariable closingFolderId: UUID, @RequestPart("file") file: MultipartFile,@RequestParam(required=false) currency:String?=null): BalancePreviewResponse {
+    val preview = balanceImportService.preview(resolveTenantAccess(), closingFolderId, file,currency)
+    return BalancePreviewResponse(closingFolderId, preview.diff.previousVersion ?: 0, preview.digest,
+      preview.parsed.totalDebit.toApiDecimal(), preview.parsed.totalCredit.toApiDecimal(),
+      preview.parsed.lines.map { it.toResponse() }, preview.diff.toResponse(),preview.currency,preview.currencyBinding)
   }
 
   @GetMapping("/versions")
@@ -74,6 +86,16 @@ class BalanceImportController(
     tenantAccessResolver.resolveRequiredTenantAccess()
 }
 
+data class BalancePreviewResponse(
+  val closingFolderId: UUID,
+  val baseVersion: Int,
+  val digest: String,
+  val totalDebit: String,
+  val totalCredit: String,
+  val lines: List<BalanceImportLineResponse>,
+  val diff: BalanceImportDiffResponse, val currency:String?=null,val currencyBinding:String?=null
+)
+
 data class CreatedBalanceImportResponse(
   val importId: String,
   val version: Int,
@@ -91,10 +113,10 @@ data class BalanceImportVersionResponse(
   val version: Int,
   val closingFolderId: String,
   val importedAt: OffsetDateTime,
-  val importedByUserId: String,
+  val importedByUserId: String, @get:JsonInclude(JsonInclude.Include.NON_NULL) val importedByDisplayName:String?=null,
   val rowCount: Int,
   val totalDebit: String,
-  val totalCredit: String
+  val totalCredit: String, @get:JsonInclude(JsonInclude.Include.NON_NULL) val currency:String?=null
 )
 
 @JsonInclude(JsonInclude.Include.ALWAYS)
@@ -103,7 +125,9 @@ data class BalanceImportDiffResponse(
   val previousVersion: Int?,
   val added: List<BalanceImportLineResponse>,
   val removed: List<BalanceImportLineResponse>,
-  val changed: List<BalanceImportLineChangeResponse>
+  val changed: List<BalanceImportLineChangeResponse>,
+  @get:JsonInclude(JsonInclude.Include.NON_NULL) val currency:String?=null,
+  @get:JsonInclude(JsonInclude.Include.NON_NULL) val previousCurrency:String?=null
 )
 
 data class BalanceImportLineResponse(
@@ -153,6 +177,7 @@ private fun CreatedBalanceImport.toResponse(): CreatedBalanceImportResponse =
 
 private fun BalanceImport.toVersionResponse(): BalanceImportVersionResponse =
   BalanceImportVersionResponse(
+    importedByDisplayName=importedByDisplayName, currency=currency,
     importId = id.toString(),
     version = version,
     closingFolderId = closingFolderId.toString(),
@@ -165,6 +190,7 @@ private fun BalanceImport.toVersionResponse(): BalanceImportVersionResponse =
 
 private fun BalanceImportDiff.toResponse(): BalanceImportDiffResponse =
   BalanceImportDiffResponse(
+    currency=currency, previousCurrency=previousCurrency,
     version = version,
     previousVersion = previousVersion,
     added = added.map { it.toResponse() },

@@ -8,6 +8,7 @@ import {
 const CLOSING_FOLDER_ID = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
 
 const VERSION_4 = {
+  currency:"CHF",
   closingFolderId: CLOSING_FOLDER_ID,
   version: 4,
   importedAt: "2026-05-14T10:30:00Z",
@@ -38,6 +39,7 @@ const READY_STATE: BalanceImportHistoryPanelState = {
   kind: "ready",
   versions: [VERSION_4, VERSION_3, VERSION_2],
   diff: {
+    currency:"CHF",previousCurrency:"CHF",
     version: 4,
     previousVersion: 3,
     added: [
@@ -175,7 +177,7 @@ describe("BalanceImportHistoryPanel", () => {
     );
 
     expect(
-      screen.getByText("La comparaison N/N-1 sera disponible apres un nouvel import.")
+      screen.getByText("La comparaison des versions d’import sera disponible apres un nouvel import.")
     ).toBeInTheDocument();
   });
 
@@ -191,7 +193,7 @@ describe("BalanceImportHistoryPanel", () => {
     );
 
     expect(screen.getAllByText("v4").length).toBeGreaterThan(0);
-    expect(screen.getByText("comparaison N/N-1 indisponible")).toBeInTheDocument();
+    expect(screen.getByText("comparaison des versions d’import indisponible")).toBeInTheDocument();
   });
 
   it("renders diff invalid payload state while keeping the version summary visible", () => {
@@ -206,6 +208,6 @@ describe("BalanceImportHistoryPanel", () => {
     );
 
     expect(screen.getAllByText("v4").length).toBeGreaterThan(0);
-    expect(screen.getByText("comparaison N/N-1 bloquee par securite")).toBeInTheDocument();
+    expect(screen.getByText("comparaison des versions d’import bloquee par securite")).toBeInTheDocument();
   });
 });

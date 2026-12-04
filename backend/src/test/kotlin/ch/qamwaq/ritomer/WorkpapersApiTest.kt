@@ -228,6 +228,8 @@ class WorkpapersApiTest {
       jsonPath("$.items.length()") { value(2) }
       jsonPath("$.items[0].anchorCode") { value("BS.ASSET.CURRENT_SECTION") }
       jsonPath("$.items[0].isCurrentStructure") { value(true) }
+      jsonPath("$.items[0].accountCodes[0]") { value("1000") }
+      jsonPath("$.items[1].accountCodes[0]") { value("3000") }
       jsonPath("$.items[0].workpaper") { value(nullValue()) }
       jsonPath("$.items[0].documents.length()") { value(0) }
       jsonPath("$.items[0].documentVerificationSummary") { value(nullValue()) }
@@ -279,6 +281,7 @@ class WorkpapersApiTest {
       jsonPath("$.items[0].documents[0].fileName") { value("current-support.pdf") }
       jsonPath("$.items[0].documentVerificationSummary.documentsCount") { value(1) }
       jsonPath("$.items[0].documentVerificationSummary.unverifiedCount") { value(1) }
+      jsonPath("$.staleWorkpapers[0].accountCodes.length()") { value(0) }
       jsonPath("$.staleWorkpapers[0].anchorCode") { value("BS.ASSET.LEGACY_BUCKET_FALLBACK") }
       jsonPath("$.staleWorkpapers[0].isCurrentStructure") { value(false) }
       jsonPath("$.staleWorkpapers[0].documents.length()") { value(1) }

@@ -238,6 +238,15 @@ components:
         breakdownType:
           type: string
           enum: [SECTION, LEGACY_BUCKET_FALLBACK]
+        currentBasis: { type: [string, "null"], pattern: "^[0-9a-f]{64}$" }
+        correctionRecipientId: { type: [string, "null"], format: uuid }
+        adjustedNet: { type: [string, "null"] }
+        decisionOnCurrentBasis: { type: [boolean, "null"] }
+        reviewedImportVersion: { type: [integer, "null"] }
+        correctionRecipientName: { type: [string, "null"] }
+        changedSources: { type: array, items: { type: string } }
+        previousReviewedAmount: { type: [string, "null"] }
+        accountCodes: { type: array, uniqueItems: true, items: { type: string }, description: Current contributing accounts for this anchor. Historical anchors have an empty list. }
         isCurrentStructure: { type: boolean }
         workpaper:
           description: Null when no workpaper is yet persisted for the current anchor.
@@ -359,6 +368,8 @@ components:
         `READY_FOR_REVIEW` or `REVIEWED` are rejected.
       required: [noteText, status, evidences]
       properties:
+        expectedStatus: { type: string, enum: [DRAFT], description: Sauvegarde conditionnelle sur un brouillon existant et une empreinte courante. }
+        expectedBasis: { type: string, pattern: "^[0-9a-f]{64}$", description: Empreinte courante requise lorsque le journal est activé. }
         noteText: { type: string }
         status:
           type: string
@@ -374,6 +385,7 @@ components:
         decision and same comment is treated as an exact no-op.
       required: [decision]
       properties:
+        expectedBasis: { type: string, pattern: "^[0-9a-f]{64}$", description: Empreinte courante requise lorsque le journal est activé. }
         decision:
           type: string
           enum: [CHANGES_REQUESTED, REVIEWED]

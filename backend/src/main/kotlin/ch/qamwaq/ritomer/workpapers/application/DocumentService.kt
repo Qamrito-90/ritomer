@@ -59,7 +59,8 @@ data class UploadDocumentCommand(
 
 data class DocumentVerificationDecisionCommand(
   val decision: DocumentVerificationStatus,
-  val comment: String?
+  val comment: String?,
+  val anchorCode: String? = null
 )
 
 data class DownloadedDocument(
@@ -76,7 +77,8 @@ class DocumentService(
   private val binaryObjectStore: BinaryObjectStore,
   private val auditTrail: AuditTrail,
   private val auditCorrelationContextProvider: AuditCorrelationContextProvider,
-  private val transactionTemplate: TransactionTemplate
+  private val transactionTemplate: TransactionTemplate,
+  private val library: DocumentLibraryRepository? = null
 ) {
   fun listDocuments(
     access: TenantAccessContext,
@@ -103,6 +105,13 @@ class DocumentService(
     documentId: UUID
   ): DownloadedDocument {
     requireAnyRole(access, READ_ROLES, "document content")
+    library?.let { repo ->
+      val binary=repo.binary(access.tenantId,closingFolderId,documentId)?:throw DocumentNotFoundException("document not found.")
+      check(binary.backend==binaryObjectStore.storageBackend().name)
+      val v=binary.version
+      return DownloadedDocument(DocumentSummary(v.id,v.name,v.mediaType,v.bytes,v.hash,v.source,v.date,v.uploadedAt,v.uploadedBy,
+        DocumentVerificationStatus.valueOf(v.verification),null,null,null),binaryObjectStore.open(binary.storageKey).inputStream)
+    }
     val document = documentRepository.findByIdWithinClosingFolder(access.tenantId, closingFolderId, documentId)
       ?: throw DocumentNotFoundException("document not found.")
 
@@ -196,7 +205,8 @@ class DocumentService(
       else -> throw DocumentBadRequestException("decision is not accepted by verification-decision.")
     }
 
-    val target = resolveVerificationTarget(access, closingFolderId, documentId)
+    library?.lockFolder(access.tenantId,closingFolderId)
+    val target = resolveVerificationTarget(access, closingFolderId, documentId,command.anchorCode)
     val existing = target.document
     if (existing.verificationStatus == command.decision && existing.reviewComment == normalizedComment) {
       return existing.toSummary()
@@ -225,6 +235,7 @@ class DocumentService(
     documentDate: LocalDate?,
     storedObject: StoredBinaryObject
   ): DocumentSummary {
+    library?.lockFolder(access.tenantId,closingFolderId)
     val uploadTarget = resolveUploadTarget(access, closingFolderId, anchorCode)
     val now = OffsetDateTime.now(ZoneOffset.UTC)
     val document = Document(
@@ -266,15 +277,22 @@ class DocumentService(
     return UploadTarget(workpaper)
   }
 
+  internal fun requireUploadAnchor(actor:TenantAccessContext,folder:UUID,anchor:String) { resolveUploadTarget(actor,folder,anchor) }
+
   private fun resolveVerificationTarget(
     access: TenantAccessContext,
     closingFolderId: UUID,
-    documentId: UUID
+    documentId: UUID,
+    anchorCode:String?
   ): VerificationTarget {
     val controls = controlsAccess.getSnapshot(access, closingFolderId)
     ensureWritable(controls)
-    val document = documentRepository.findByIdWithinClosingFolder(access.tenantId, closingFolderId, documentId)
-      ?: throw DocumentNotFoundException("document not found.")
+    val document = if(library==null)documentRepository.findByIdWithinClosingFolder(access.tenantId,closingFolderId,documentId) else {
+      val series=library.list(access.tenantId,closingFolderId).find { !it.archived && it.versions.firstOrNull()?.id==documentId }?:throw DocumentConflictException("Cette version est historique.")
+      val link=if(anchorCode==null)series.links.singleOrNull() else series.links.find { it.anchorCode==anchorCode }
+      if(link==null)throw DocumentConflictException("Indiquez la justification liée à vérifier.")
+      documentRepository.findByWorkpaper(access.tenantId,link.workpaperId).find { it.id==documentId }
+    } ?: throw DocumentNotFoundException("document not found.")
     val workpaper = workpaperRepository.findById(access.tenantId, document.workpaperId)
       ?: throw DocumentNotFoundException("workpaper not found for document.")
     val currentAnchorCodes = currentAnchorCodes(access.tenantId, closingFolderId)
@@ -383,7 +401,7 @@ class DocumentService(
     }
   }
 
-  private fun normalizeAllowedMediaType(rawValue: String?): String {
+  internal fun normalizeAllowedMediaType(rawValue: String?): String {
     val normalized = normalizeRequired(rawValue?.substringBefore(";"), "file.mediaType").lowercase()
     if (normalized !in ALLOWED_MEDIA_TYPES) {
       throw DocumentBadRequestException("file.mediaType is not allowed.")
@@ -391,7 +409,7 @@ class DocumentService(
     return normalized
   }
 
-  private fun validateFileSize(byteSize: Long) {
+  internal fun validateFileSize(byteSize: Long) {
     if (byteSize <= 0) {
       throw DocumentBadRequestException("file must not be empty.")
     }
@@ -400,7 +418,7 @@ class DocumentService(
     }
   }
 
-  private fun normalizeFileName(originalFilename: String?): String {
+  internal fun normalizeFileName(originalFilename: String?): String {
     val lastSegment = originalFilename
       ?.replace('\\', '/')
       ?.substringAfterLast('/')

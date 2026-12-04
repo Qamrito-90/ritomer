@@ -110,12 +110,15 @@ data class ExportPackResponse(
   val basisImportVersion: Int,
   val basisTaxonomyVersion: Int,
   val createdAt: String,
-  val createdByUserId: String
+  val createdByUserId: String,
+  @get:com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+  val basisJournalRevision: Long? = null,
+  @get:com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) val createdByDisplayName:String?=null
 )
 
 private fun ExportPackSummary.toResponse(): ExportPackResponse =
   ExportPackResponse(
-    exportPackId = exportPackId.toString(),
+    exportPackId = exportPackId.toString(), basisJournalRevision = basisJournalRevision,
     closingFolderId = closingFolderId.toString(),
     fileName = fileName,
     mediaType = mediaType,
@@ -124,5 +127,5 @@ private fun ExportPackSummary.toResponse(): ExportPackResponse =
     basisImportVersion = basisImportVersion,
     basisTaxonomyVersion = basisTaxonomyVersion,
     createdAt = createdAt.toString(),
-    createdByUserId = createdByUserId.toString()
+    createdByUserId = createdByUserId.toString(),createdByDisplayName=createdByDisplayName
   )

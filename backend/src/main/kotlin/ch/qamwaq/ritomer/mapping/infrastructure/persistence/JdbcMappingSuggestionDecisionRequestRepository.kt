@@ -72,7 +72,14 @@ class JdbcMappingSuggestionDecisionRequestRepository(
     accountCode: String,
     idempotencyKey: String
   ): MappingSuggestionDecisionRequestRecord? =
-    jdbcClient.sql(
+    selectDecision(tenantId,closingFolderId,accountCode,idempotencyKey,null)
+
+  override fun findReceipt(tenantId:UUID,closingFolderId:UUID,accountCode:String,idempotencyKey:String,actor:UUID)=
+    selectDecision(tenantId,closingFolderId,accountCode,idempotencyKey,actor)
+
+  private fun selectDecision(tenantId:UUID,closingFolderId:UUID,accountCode:String,idempotencyKey:String,actor:UUID?):MappingSuggestionDecisionRequestRecord? {
+    val suffix=if(actor==null) "for update" else "and actor_user_id=:actor"
+    var query=jdbcClient.sql(
       """
       select id,
              tenant_id,
@@ -96,16 +103,18 @@ class JdbcMappingSuggestionDecisionRequestRepository(
         and closing_folder_id = :closingFolderId
         and account_code = :accountCode
         and idempotency_key = :idempotencyKey
-      for update
+      $suffix
       """.trimIndent()
     )
       .param("tenantId", tenantId)
       .param("closingFolderId", closingFolderId)
       .param("accountCode", accountCode)
       .param("idempotencyKey", idempotencyKey)
-      .query(DECISION_REQUEST_ROW_MAPPER)
+    if(actor!=null)query=query.param("actor",actor)
+    return query.query(DECISION_REQUEST_ROW_MAPPER)
       .optional()
       .orElse(null)
+  }
 
   override fun complete(
     id: UUID,

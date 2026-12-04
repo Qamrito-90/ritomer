@@ -80,3 +80,15 @@ Contraintes :
 - Il n'y a ni dual-write ni bridge de persistance entre `document` et `workpaper_evidence`.
 - La lecture cockpit `GET /workpapers` expose `documents[]` de facon additive, mais cette vue n'introduit aucune duplication de persistance.
 - `GET /workpapers` expose aussi un `documentVerificationSummary` derive par workpaper, sans table additionnelle ni persistance de resume.
+
+
+## Bibliothèque locale versionnée
+
+V23 transforme chaque document préexistant en original de version 1 dans son dossier, avec son UUID de binaire, sa vérification et son rattachement initial. Les versions ultérieures gardent chacune leur fichier, leur empreinte et leur décision de vérification. Les rattachements ciblent l’original dans le même tenant et le même dossier. Un original sans rattachement rejoint « À classer ». L’archive conserve l’historique et le téléchargement des versions.
+
+Le dossier sérialise les mutations. Le serveur contrôle les rôles, la révision attendue et la commande idempotente. La détection de doublons utilise l’empreinte dans le dossier. L’utilisateur peut réutiliser un original, ou confirmer une copie distincte. Le manifeste du nouveau pack identifie chaque occurrence par justification et conserve un seul binaire par UUID de version.
+
+
+## Bibliothèque du candidat 051
+
+V23 conserve par fiduciaire et dossier une série, ses versions binaires immuables et leurs rattachements aux justifications. La révision attendue et l’identité de commande protègent le dépôt, le remplacement, le déplacement et le retrait. Le serveur compare les empreintes SHA-256. L’original d’une version antérieure reste lisible sous les droits du dossier.

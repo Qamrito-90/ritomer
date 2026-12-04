@@ -59,7 +59,9 @@ data class CurrentPersistedWorkpaperReadModel(
   val reviewedByUserId: String?,
   val evidences: List<CurrentWorkpaperEvidenceReadModel>,
   val documentVerificationSummary: CurrentDocumentVerificationSummaryReadModel,
-  val documents: List<CurrentDocumentReadModel>
+  val documents: List<CurrentDocumentReadModel>,
+  @get:com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) val decisionOnCurrentBasis: Boolean? = null,
+  @get:com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) val reviewedImportVersion: Int? = null
 )
 
 data class CurrentWorkpaperEvidenceReadModel(
@@ -124,6 +126,8 @@ class ServiceBackedWorkpapersExportAccess(
       .map { item ->
         val workpaper = item.workpaper ?: error("Persisted current workpaper is required.")
         CurrentPersistedWorkpaperReadModel(
+          decisionOnCurrentBasis = item.decisionOnCurrentBasis,
+          reviewedImportVersion = item.reviewedImportVersion?.takeIf { it != current.latestImportVersion || it != workpaper.basisImportVersion },
           anchorCode = item.anchorCode,
           anchorLabel = item.anchorLabel,
           summaryBucketCode = item.summaryBucketCode,
@@ -188,7 +192,7 @@ class ServiceBackedWorkpapersExportAccess(
 
     val withWorkpaperCount = persistedCurrentItems.size
     val readyForReviewCount = persistedCurrentItems.count { it.status == WorkpaperStatus.READY_FOR_REVIEW.name }
-    val reviewedCount = persistedCurrentItems.count { it.status == WorkpaperStatus.REVIEWED.name }
+    val reviewedCount = persistedCurrentItems.count { it.status == WorkpaperStatus.REVIEWED.name && it.decisionOnCurrentBasis != false }
 
     return CurrentWorkpapersReadModel(
       closingFolderId = current.closingFolderId.toString(),

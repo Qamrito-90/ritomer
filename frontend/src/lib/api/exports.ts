@@ -43,10 +43,11 @@ const exportPackSchema = z
     mediaType: z.literal("application/zip"),
     byteSize: z.number().int().positive(),
     checksumSha256: z.string().regex(/^[0-9a-f]{64}$/),
+    basisJournalRevision:z.number().int().nonnegative().optional(),
     basisImportVersion: z.number().int().positive(),
     basisTaxonomyVersion: z.number().int().positive(),
     createdAt: isoDateTimeSchema,
-    createdByUserId: z.string().uuid()
+    createdByDisplayName:z.string().nullish(),createdByUserId: z.string().uuid()
   })
   .strict();
 

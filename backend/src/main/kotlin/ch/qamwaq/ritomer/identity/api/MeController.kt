@@ -10,11 +10,15 @@ import org.springframework.web.bind.annotation.RestController
 @RestController
 @RequestMapping("/api")
 class MeController(
-  private val currentActorService: CurrentActorService
+  private val currentActorService: CurrentActorService,
+  private val contributors: List<ch.qamwaq.ritomer.shared.application.WorkspaceCapabilityContributor> = emptyList(),
+  private val env: org.springframework.core.env.Environment? = null
 ) {
   @GetMapping("/me")
   fun me(): MeResponse {
-    return currentActorService.currentActor().toResponse()
+    val resolved = currentActorService.currentActor().toResponse()
+    if (resolved.activeTenant == null || env?.activeProfiles?.toSet() != setOf("local")) return resolved
+    return resolved.copy(workspaceCapabilities = contributors.map { it.workspaceCapability }.distinct().sorted())
   }
 }
 
@@ -23,7 +27,8 @@ data class MeResponse(
   val memberships: List<TenantMembershipResponse>,
   @field:JsonInclude(JsonInclude.Include.ALWAYS)
   val activeTenant: ActiveTenantResponse?,
-  val effectiveRoles: Set<String>
+  val effectiveRoles: Set<String>,
+  @get:JsonInclude(JsonInclude.Include.NON_EMPTY) val workspaceCapabilities:List<String> = emptyList()
 )
 
 data class ActorResponse(

@@ -190,7 +190,7 @@ export function isWorkpaperReviewDecision(value: string): value is WorkpaperRevi
 
 export function isWorkpaperMakerEditable(item: WorkpaperReadModelItem) {
   return (
-    item.workpaper === null ||
+    item.workpaper === null || item.decisionOnCurrentBasis === false ||
     item.workpaper.status === "DRAFT" ||
     item.workpaper.status === "CHANGES_REQUESTED"
   );
@@ -327,6 +327,13 @@ export function validateDocumentUploadDraft(
       documentDate: string | null;
     }
   | { kind: "invalid"; message: string } {
+  if (draft.files && draft.files.length>1 && draft.files.length===draft.selectedFileCount) {
+    for(const file of draft.files) {
+      const result=validateDocumentUploadDraft({...draft,files:undefined,file,selectedFileCount:1});
+      if(result.kind==="invalid")return result;
+    }
+    return validateDocumentUploadDraft({...draft,files:undefined,file:draft.files[0],selectedFileCount:1});
+  }
   if (draft.selectedFileCount > 1) {
     return { kind: "invalid", message: "un seul fichier est autorise" };
   }

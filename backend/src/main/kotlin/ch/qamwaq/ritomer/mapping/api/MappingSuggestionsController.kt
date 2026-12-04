@@ -41,6 +41,13 @@ class MappingSuggestionsController(
       .getSuggestions(tenantAccessResolver.resolveRequiredTenantAccess(), closingFolderId)
       .toResponse()
 
+  @GetMapping("/{accountCode}/decision")
+  fun receipt(@PathVariable closingFolderId:UUID,@PathVariable accountCode:String,@RequestHeader(value="Idempotency-Key",required=false) key:String?):ResponseEntity<MappingSuggestionDecisionResultResponse> {
+    val result=mappingSuggestionDecisionService.receipt(tenantAccessResolver.resolveRequiredTenantAccess(),closingFolderId,accountCode,key)
+    return if(result==null) ResponseEntity.status(HttpStatus.NOT_FOUND).cacheControl(org.springframework.http.CacheControl.noStore()).build()
+      else ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore()).body(result.toResponse())
+  }
+
   @PostMapping("/{accountCode}/decision")
   fun recordDecision(
     @PathVariable closingFolderId: UUID,

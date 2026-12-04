@@ -111,6 +111,10 @@ class JdbcClosingFolderRepository(
       .optional()
       .orElse(null)
 
+  override fun lockForUpdate(folderId: UUID, tenantId: UUID): ClosingFolder? =
+    jdbcClient.sql("select * from closing_folder where id=:id and tenant_id=:tenant for update")
+      .param("id",folderId).param("tenant",tenantId).query(CLOSING_FOLDER_ROW_MAPPER).optional().orElse(null)
+
   override fun update(folder: ClosingFolder): ClosingFolder {
     val updatedRows = jdbcClient.sql(
       """

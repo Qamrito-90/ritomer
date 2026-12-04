@@ -15,8 +15,10 @@ import org.springframework.stereotype.Repository
 @Repository
 @Profile("!test")
 class JdbcDocumentRepository(
-  private val jdbcClient: JdbcClient
+  private val jdbcClient: JdbcClient,
+  library: ch.qamwaq.ritomer.workpapers.application.DocumentLibraryRepository? = null
 ) : DocumentRepository {
+  private val linkedDocuments = if(library==null) "document" else "document_current_linked"
   override fun create(document: Document): Document {
     jdbcClient.sql(
       """
@@ -117,7 +119,7 @@ class JdbcDocumentRepository(
              v.review_comment,
              v.reviewed_at,
              v.reviewed_by_user_id
-      from document d
+      from $linkedDocuments d
       join document_verification v
         on v.document_id = d.id
        and v.tenant_id = d.tenant_id
@@ -151,7 +153,7 @@ class JdbcDocumentRepository(
              v.review_comment,
              v.reviewed_at,
              v.reviewed_by_user_id
-      from document d
+      from $linkedDocuments d
       join document_verification v
         on v.document_id = d.id
        and v.tenant_id = d.tenant_id
@@ -189,7 +191,7 @@ class JdbcDocumentRepository(
              v.review_comment,
              v.reviewed_at,
              v.reviewed_by_user_id
-      from document d
+      from $linkedDocuments d
       join document_verification v
         on v.document_id = d.id
        and v.tenant_id = d.tenant_id

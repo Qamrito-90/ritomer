@@ -6,7 +6,11 @@ import type { ActiveTenant } from "./me";
 const manualMappingTargetSchema = z.object({
   code: z.string().min(1),
   label: z.string().min(1),
-  selectable: z.boolean()
+  selectable: z.boolean(),
+  summaryBucketCode: z.string().optional(),
+  sectionCode: z.string().optional(),
+  deprecated: z.boolean().optional(),
+  statement: z.string().optional()
 });
 
 const manualMappingLineSchema = z.object({
@@ -17,6 +21,7 @@ const manualMappingLineSchema = z.object({
 });
 
 const manualMappingEntrySchema = z.object({
+  id: z.string().uuid().optional(),
   accountCode: z.string().min(1),
   targetCode: z.string().min(1)
 });
@@ -30,6 +35,7 @@ const manualMappingSummarySchema = z.object({
 const manualMappingProjectionSchema = z.object({
   closingFolderId: z.string().uuid(),
   latestImportVersion: z.number().int().positive().nullable(),
+  taxonomyVersion: z.number().int().positive().optional(),
   targets: z.array(manualMappingTargetSchema),
   lines: z.array(manualMappingLineSchema),
   mappings: z.array(manualMappingEntrySchema),
@@ -395,4 +401,41 @@ async function readErrorMessage(response: Response) {
   const payload = await readJsonBody(response);
   const parsed = z.object({ message: z.string().min(1) }).safeParse(payload);
   return parsed.success ? parsed.data.message : undefined;
+}
+
+export type BatchMappingCommand = {
+  importVersion: number;
+  taxonomyVersion: number;
+  targetCode: string;
+  accounts: {accountCode: string; expectedTarget: string | null}[];
+};
+const outcomeSchema = z.object({mapping: manualMappingEntrySchema, outcome: z.enum(["NOOP","CREATED","UPDATED"])});
+export type BatchMappingOutcome =
+  | {kind: "applied"; rows: z.infer<typeof outcomeSchema>[]}
+  | {kind: "conflict"; accounts: string[]}
+  | {kind: "refused" | "unconfirmed"};
+
+export async function applyMappingBatch(folder: string, tenant: ActiveTenant, command: BatchMappingCommand, fetcher: Fetcher = fetch): Promise<BatchMappingOutcome> {
+  try {
+    const response = await requestJson(`/api/closing-folders/${encodeURIComponent(folder)}/mappings/manual/batch`, {
+      method: "POST", headers: {"X-Tenant-Id": tenant.tenantId, "Content-Type": "application/json"}, body: JSON.stringify(command)
+    }, fetcher);
+    const selected = new Map(command.accounts.map(row => [row.accountCode, row.expectedTarget]));
+    if (response.status === 409) {
+      const conflict = z.object({applied:z.literal(false), conflicts:z.array(z.string()).min(1), results:z.array(z.never()).max(0)}).safeParse(await readJsonBody(response));
+      return {kind:"conflict", accounts:conflict.success && conflict.data.conflicts.every(code=>selected.has(code)) ? conflict.data.conflicts : []};
+    }
+    if ([400,401,403,404].includes(response.status)) return {kind:"refused"};
+    if (response.status !== 200) return {kind:"unconfirmed"};
+    const result = z.object({applied:z.literal(true), conflicts:z.array(z.never()).max(0), results:z.array(outcomeSchema)}).safeParse(await readJsonBody(response));
+    if (!result.success || result.data.results.length !== selected.size) return {kind:"unconfirmed"};
+    for (const {mapping,outcome} of result.data.results) {
+      if (!selected.has(mapping.accountCode) || mapping.targetCode !== command.targetCode) return {kind:"unconfirmed"};
+      const before = selected.get(mapping.accountCode);
+      const expected = before === null ? "CREATED" : before === command.targetCode ? "NOOP" : "UPDATED";
+      if (outcome !== expected) return {kind:"unconfirmed"};
+      selected.delete(mapping.accountCode);
+    }
+    return {kind:"applied", rows:result.data.results};
+  } catch { return {kind:"unconfirmed"}; }
 }

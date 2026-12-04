@@ -1,5 +1,7 @@
 package ch.qamwaq.ritomer.financials.application
 
+import ch.qamwaq.ritomer.financials.access.AdjustmentPostingReadAccess
+import ch.qamwaq.ritomer.financials.access.snapshot
 import ch.qamwaq.ritomer.controls.access.ControlsAccess
 import ch.qamwaq.ritomer.controls.access.ControlsBlocker
 import ch.qamwaq.ritomer.controls.access.ControlsNextActionView
@@ -24,7 +26,9 @@ data class ClosingFinancialSummary(
   val nextAction: FinancialSummaryNextAction?,
   val unmappedBalanceImpact: UnmappedBalanceImpact,
   val balanceSheetSummary: BalanceSheetSummary?,
-  val incomeStatementSummary: IncomeStatementSummary?
+  val incomeStatementSummary: IncomeStatementSummary?,
+  @get:com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+  val journalRevision: Long? = null
 )
 
 data class FinancialSummaryCoverage(
@@ -80,11 +84,15 @@ enum class FinancialSummaryNextActionCode {
 @Service
 class FinancialSummaryService(
   private val controlsAccess: ControlsAccess,
-  private val manualMappingAccess: ManualMappingAccess
+  private val manualMappingAccess: ManualMappingAccess,
+  private val postings: AdjustmentPostingReadAccess? = null
 ) {
+  @org.springframework.transaction.annotation.Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
   fun getFinancialSummary(access: TenantAccessContext, closingFolderId: UUID): ClosingFinancialSummary {
     val controls = controlsAccess.getSnapshot(access, closingFolderId)
-    val projection = manualMappingAccess.getCurrentProjection(access.tenantId, closingFolderId)
+    val raw = manualMappingAccess.getCurrentProjection(access.tenantId, closingFolderId)
+    val journal = postings.snapshot(access.tenantId, closingFolderId, raw.latestImportVersion)
+    val projection = journal?.adjusted(raw) ?: raw
     val mappedSummaryBucketsByAccountCode = projection.mappings.associateBy({ it.accountCode }, { it.summaryBucketCode })
 
     val statementState = when {
@@ -142,6 +150,7 @@ class FinancialSummaryService(
       readiness = controls.readiness.name,
       statementState = statementState,
       latestImportVersion = projection.latestImportVersion,
+      journalRevision = journal?.journalRevision,
       coverage = coverage,
       blockers = controls.blockers.map { it.toBlocker() },
       nextAction = controls.nextAction?.toNextAction(),

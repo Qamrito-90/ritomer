@@ -1,0 +1,79 @@
+openapi: 3.1.1
+info:
+  title: Signalements des comptes
+  version: 0.1.0-candidate
+paths:
+  /api/closing-folders/{folder}/mapping-review-flags:
+    get:
+      operationId: getMappingReviewFlags
+      parameters:
+        - {in: header, name: X-Tenant-Id, required: true, schema: {type: string, format: uuid}}
+        - {in: path, name: folder, required: true, schema: {type: string, format: uuid}}
+      security:
+        - cookieSession: []
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Résultat pour le contexte authentifié.
+          content: {application/json: {schema: { $ref: "#/components/schemas/Flags" }}}
+        '400': {description: 'INVALID_TENANT_HEADER, AMBIGUOUS_CREDENTIALS or REQUEST_REJECTED.'}
+        '401': {description: 'Authentication required or SESSION_EXPIRED.'}
+        '403': {description: 'ACCESS_DENIED, ACCESS_REVOKED or CSRF_REJECTED.'}
+        '404': {description: 'Objet inconnu dans le périmètre autorisé.'}
+        '409': {description: 'Conflit de version, droits métier ou intention.'}
+    post:
+      operationId: decideMappingReviewFlag
+      parameters:
+        - {in: header, name: X-Tenant-Id, required: true, schema: {type: string, format: uuid}}
+        - {in: path, name: folder, required: true, schema: {type: string, format: uuid}}
+      security:
+        - cookieSession: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content: {application/json: {schema: { $ref: "#/components/schemas/Decision" }}}
+      responses:
+        '200':
+          description: Résultat pour le contexte authentifié.
+          content: {application/json: {schema: { $ref: "#/components/schemas/Flag" }}}
+        '400': {description: 'INVALID_TENANT_HEADER, AMBIGUOUS_CREDENTIALS or REQUEST_REJECTED.'}
+        '401': {description: 'Authentication required or SESSION_EXPIRED.'}
+        '403': {description: 'ACCESS_DENIED, ACCESS_REVOKED or CSRF_REJECTED.'}
+        '404': {description: 'Objet inconnu dans le périmètre autorisé.'}
+        '409': {description: 'Conflit de version, droits métier ou intention.'}
+components:
+  securitySchemes:
+    cookieSession: { type: apiKey, in: cookie, name: __Host-ritomer-session }
+    csrfToken: { type: apiKey, in: header, name: X-CSRF-TOKEN }
+    bearerAuth: { type: http, scheme: bearer }
+  schemas:
+    Decision:
+      type: object
+      required: [commandId, accountCode, importVersion, opened, reason, expectedRevision]
+      properties:
+        commandId: {type: string, format: uuid}
+        accountCode: {type: string}
+        importVersion: {type: integer}
+        opened: {type: boolean}
+        reason: {type: string}
+        expectedRevision: {type: integer}
+    Flag:
+      type: object
+      required: [commandId, accountCode, importVersion, opened, reason, revision, actorId, savedAt]
+      properties:
+        commandId: {type: string, format: uuid}
+        accountCode: {type: string}
+        importVersion: {type: integer}
+        opened: {type: boolean}
+        reason: {type: string}
+        revision: {type: integer}
+        actorId: {type: string, format: uuid}
+        savedAt: {type: string, format: date-time}
+    Flags:
+      type: object
+      required: [folder, flags]
+      properties:
+        folder: {type: string, format: uuid}
+        importVersion: {type: integer}
+        flags: {type: array, items: { $ref: "#/components/schemas/Flag" }}
