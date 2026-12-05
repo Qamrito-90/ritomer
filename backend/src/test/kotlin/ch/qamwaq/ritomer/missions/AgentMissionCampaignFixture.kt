@@ -23,12 +23,18 @@ import org.springframework.context.ConfigurableApplicationContext
 /** Separate test jar. No campaign hooks or HTTP controls are shipped in the application jar. */
 object AgentMissionCampaignFixture {
   @JvmStatic fun main(args: Array<String>) {
+    if (args.size == 2 && args[0] == "m4-v12") {
+      AgentMissionMappingDbIntegrationTest.checkV12(args[1].toLong())
+      return
+    }
     if (args.contentEquals(arrayOf("inspect"))) {
       val loader = AgentMissionCampaignFixture::class.java.classLoader
       listOf(RitomerBackendApplication::class.java.name, LocalMappingSimulator::class.java.name,
         OpenAiMappingSuggestionAdapter::class.java.name).forEach { Class.forName(it, false, loader) }
       check(loader.getResource("db/m3-local/V12__agent_missions.sql") != null)
       check(loader.getResource("db/migration/V11__m1_2_oidc_identity_and_jdbc_sessions.sql") != null)
+      check(loader.getResource("db/m4-local/V28__mission_mapping_decision.sql") != null)
+      Class.forName(AgentMissionMappingDbIntegrationTest::class.java.name, false, loader)
       println("M3_FIXTURE_LINKAGE_OK")
       return
     }

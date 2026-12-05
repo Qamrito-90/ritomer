@@ -15,6 +15,8 @@ Il ne remplace ni la vision UX, ni le playbook UX, ni la source de verite UI. Il
 
 ## Ce qui est vrai maintenant
 
+La fiche du compte du dossier synthétique M4 présente la proposition durable et permet d’appliquer, de corriger ou de rejeter. Elle distingue le reçu historique de l’affectation actuelle. [Spec 052](../../specs/active/052-m4-mapping-assistant.md)
+
 - La V1 reste orientee workbench de closing, pas SaaS generique.
 - Le flux reel deja fige dans le repo est : `closing -> import -> mapping manuel + mapping assiste no-provider -> controls -> financial-summary -> financial-statements-structured -> workpapers -> document-storage-and-evidence-files -> exports-audit-ready -> minimal-annex`.
 - Le present UX inclut maintenant un frontend borne sur `/` et `/closing-folders/:closingFolderId`, avec entree dossiers, detail dossier, import balance CSV borne, mapping manuel unitaire borne, cockpit controls/readiness read-only, dossier progress summary, preview `Financial summary` read-only, preview `Financial statements structured` read-only et bloc `Workpapers` avec maker update unitaire borne sur les items courants, upload document unitaire borne sur les current items avec workpaper persistant, download document unitaire explicite sur les documents deja visibles, frontiere dediee `WorkpapersPanel`, decision reviewer document unitaire sur les documents current eligibles deja visibles, decision reviewer workpaper humaine sur les anchors eligibles, audit-ready export pack UI et minimal annex preview read-only.
@@ -45,7 +47,7 @@ Il ne remplace ni la vision UX, ni le playbook UX, ni la source de verite UI. Il
 - Le portefeuille est l’accueil de M1. Le comptable y reconnaît son entreprise et son rôle, ouvre un dossier autorisé, reprend un point de revue, revient au portefeuille et se déconnecte. La page Paramètres et la mémorisation du dernier dossier sont reportées. Voir le [bilan de M1](../product/v1-plan.md#bilan-de-m1).
 - En developpement local, le kernel B et le coordinator C remplacent uniquement le passage par l'IdP externe. Ils ne contournent jamais les autorisations serveur et utilisent des utilisateurs synthetiques, memberships, roles et tenants existants ; l’environnement interne partagé de M1.2 utilise Google OIDC.
 - La proposition d’assistance apparaît dans le panneau du compte sélectionné. Une saisie de justification en cours survit à l’ajout de pièces. Lorsque la base change, la personne compare les versions avant de confirmer.
-- La carte livrée par 050 permet au comptable de suivre la mission sur le dossier synthétique. Après rechargement, il retrouve la proposition, sa version et son accord. Le compte reste libre. Le parcours métier complet du Mapping Assistant sera cadré en M4. [Bilan de M3](../product/v1-plan.md#bilan-de-m3)
+- La carte livrée par 050 permet au comptable de suivre la mission sur le dossier synthétique. Après rechargement, il retrouve la proposition, sa version et son accord. Le compte reste libre. [Bilan de M3](../product/v1-plan.md#bilan-de-m3)
 - Sur le dossier synthétique de M2, la carte affiche la provenance de la suggestion. Le comptable conserve la décision d’affectation. [Bilan de M2](../product/v1-plan.md#bilan-de-m2)
 - Les signatures UX durables restent le workbench financier, la clarte sous pression, le contexte tenant/dossier et une IA verifiable, modifiable, rejetable et tracable.
 

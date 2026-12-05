@@ -33,7 +33,7 @@ Le `pack final` actuel reste un export audit-ready non statutaire soumis à revu
 | `DOCUMENTED_NOT_IMPLEMENTED` | Cible de production Cloud Run/Cloud SQL, passerelle et suivi des coûts IA généralisés, MCP client/serveur et préparation design-partner. | La documentation ne vaut ni runtime, ni autorisation, ni preuve d'exploitation. |
 | `NOT_STARTED` | Site public, bêta externe, support et production opérable. | Aucun de ces sujets n'est livré ou engagé par M0. |
 
-M3 est terminé sur le dossier synthétique de M2. Les specs [050](../../specs/done/050-m3-agent-missions-v1.md) et [051](../../specs/done/051-closing-workspace.md) sont archivées. Aucune spec n’est active. Le prochain jalon à cadrer est M4, le Mapping Assistant.
+M3 est terminé sur le dossier synthétique de M2. Les specs [050](../../specs/done/050-m3-agent-missions-v1.md) et [051](../../specs/done/051-closing-workspace.md) sont archivées. La campagne 03 a qualifié le parcours M4-P2 de la proposition à la décision humaine et à l’affectation auditée sur le corpus synthétique local. La [spec 052](../../specs/active/052-m4-mapping-assistant.md) reste active en attente de livraison. La qualité d’un modèle réel reste à évaluer.
 
 ## 3. Séquence canonique
 

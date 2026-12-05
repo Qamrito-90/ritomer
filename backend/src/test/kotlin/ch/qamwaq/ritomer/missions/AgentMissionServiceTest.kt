@@ -43,6 +43,9 @@ class AgentMissionServiceTest {
   private var access = TenantAccessContext(UUID.randomUUID(),"synthetic", tenant, setOf("ACCOUNTANT"))
   private val grant = SimulationGrant(UUID.randomUUID(),"a".repeat(64))
   private var sends = 0
+  private var afterWrite: () -> Unit = {}
+  private var archived = false
+  private var catalogHash = AgentMissionTools.M4_TAXONOMY_HASH
   private var afterSend: () -> Unit = {}
   private var duringProposal: () -> Unit = {}
   private var duringAccountRead: () -> Unit = {}
@@ -68,13 +71,15 @@ class AgentMissionServiceTest {
     }
   }
   private val mapping = object : MappingMissionAccess {
+    override fun applyToFreeAccount(access: TenantAccessContext, folder: UUID, account: String, target: String) =
+      AppliedMissionMapping(UUID.randomUUID(), target).also { check(free); free = false; afterWrite() }
     override fun freeAccount(tenant: UUID, folder: UUID, account: String): MissionAccount? {
       duringAccountRead()
       return MissionAccount(account, "Local Bank CHF", 1).takeIf { free }
     }
     override fun catalog(): MissionCatalog {
       duringCatalogRead()
-      return MissionCatalog(2, "a".repeat(64), (1..24).map { MappingInferenceCandidate("A$it", "leaf $it") })
+      return MissionCatalog(2, catalogHash, (1..24).map { MappingInferenceCandidate("A$it", "leaf $it") })
     }
     override fun proposal(folder: UUID, account: MissionAccount, catalog: MissionCatalog, target: String): MissionMappingProposal {
       duringProposal()
@@ -82,12 +87,93 @@ class AgentMissionServiceTest {
     }
   }
   private val folders = object : ClosingFolderAccess {
-    override fun getRequired(tenantId: UUID, closingFolderId: UUID) = ClosingFolderAccessView(closingFolderId, tenantId, ClosingFolderAccessStatus.DRAFT)
+    override fun getRequired(tenantId: UUID, closingFolderId: UUID) = ClosingFolderAccessView(closingFolderId, tenantId, if (archived) ClosingFolderAccessStatus.ARCHIVED else ClosingFolderAccessStatus.DRAFT)
     override fun lockRequired(tenantId: UUID, closingFolderId: UUID) = getRequired(tenantId, closingFolderId)
   }
-  private val service = AgentMissionService(store, TenantAccessResolver { access }, folders, AgentMissionTools(mapping), sdk, clock, Duration.ofMinutes(2))
+  private val service = AgentMissionService(store, TenantAccessResolver { access }, folders, mapping, sdk, clock, Duration.ofMinutes(2))
   private fun start() = service.start(folder,"1000", id)
   private fun command(view: MissionView, action: ReviewAction) = MissionDecision(action, view.mission.revision, view.mission.proposal?.id, view.mission.proposal?.version)
+
+  private val m4 = AgentMissionService(store, TenantAccessResolver { access }, folders, mapping, sdk, clock, Duration.ofMinutes(2), true)
+
+  @Test fun `assignment on V12 and archived launches fail before creating any row`() {
+    assertThatThrownBy { service.start(M4_SYNTHETIC_FOLDER, "1100", id) }.isInstanceOf(ResponseStatusException::class.java)
+    archived = true
+    assertThatThrownBy { m4.start(M4_SYNTHETIC_FOLDER, "1100", id) }.isInstanceOf(ResponseStatusException::class.java)
+    assertThat(store.rows).isEmpty()
+    assertThat(sends).isZero()
+  }
+
+  @Test fun `correction uses one admission instant and a different retry never changes the receipt`() {
+    val v = m4.start(M4_SYNTHETIC_FOLDER, "1100", id)
+    val c = command(v, ReviewAction.CORRECT).copy(targetCode = "A2")
+    fun decide(d: MissionDecision) = m4.decide(M4_SYNTHETIC_FOLDER, "1100", id, d)
+    listOf(c.copy(targetCode = "A"), c.copy(targetCode = "UNKNOWN"), c.copy(action = ReviewAction.AGREE, targetCode = null)).forEach {
+      assertThatThrownBy { decide(it) }.isInstanceOf(ResponseStatusException::class.java)
+    }
+    for (invalid in listOf(c.copy(proposalId = null), c.copy(proposalVersion = null), c.copy(proposalVersion = 0))) {
+      val failure = org.junit.jupiter.api.assertThrows<ResponseStatusException> { decide(invalid) }
+      assertThat(failure.statusCode.value()).isEqualTo(400)
+    }
+    val mismatch = org.junit.jupiter.api.assertThrows<ResponseStatusException> { decide(c.copy(proposalVersion = 2)) }
+    assertThat(mismatch.statusCode.value()).isEqualTo(409)
+    val admitted = now
+    afterWrite = { now = now.plusSeconds(180) }
+    val saved = decide(c)
+    val receipt = requireNotNull(saved.mission.receipt)
+    assertThat(receipt.at).isEqualTo(admitted)
+    assertThat(receipt.proposedTarget).isEqualTo("A")
+    assertThat(receipt.correctedTarget).isEqualTo("A2")
+    assertThat(receipt.appliedTarget).isEqualTo("A2")
+    assertThat(receipt.mappingId).isNotNull()
+    assertThat(saved.history.last().receipt).isEqualTo(receipt)
+    assertThat(decide(c)).isEqualTo(saved)
+    free = true // subsequent removal by the accountant
+    assertThat(decide(c)).isEqualTo(saved)
+    assertThatThrownBy { decide(c.copy(targetCode = "A3")) }.isInstanceOf(ResponseStatusException::class.java)
+    assertThatThrownBy { decide(c.copy(action = ReviewAction.ACCEPT, targetCode = null)) }.isInstanceOf(ResponseStatusException::class.java)
+    assertThat(free).isTrue()
+    assertThat(sends).isOne()
+  }
+
+  @Test fun `accept derives the persisted proposal target and duplicate requests share one receipt`() {
+    val v = m4.start(M4_SYNTHETIC_FOLDER, "2000", id)
+    val d = command(v, ReviewAction.ACCEPT)
+    val pool = Executors.newFixedThreadPool(2)
+    try {
+      val results = pool.invokeAll(List(2) { Callable { m4.decide(M4_SYNTHETIC_FOLDER, "2000", id, d) } }).map { it.get() }
+      assertThat(results[0]).isEqualTo(results[1])
+      assertThat(results[0].mission.receipt?.appliedTarget).isEqualTo(v.mission.proposal?.targetCode)
+      assertThat(results[0].history.count { it.action == "ACCEPT" }).isOne()
+    } finally { pool.shutdownNow() }
+  }
+
+  @Test fun `reject retains the exact proposal and leaves the account free`() {
+    val v = m4.start(M4_SYNTHETIC_FOLDER, "3000", id)
+    val result = m4.decide(M4_SYNTHETIC_FOLDER, "3000", id, command(v, ReviewAction.REJECT))
+    assertThat(result.mission.receipt?.proposalId).isEqualTo(v.mission.proposal!!.id)
+    assertThat(result.mission.receipt?.action).isEqualTo(ReviewAction.REJECT)
+    assertThat(result.mission.receipt?.mappingId).isNull()
+    assertThat(free).isTrue()
+  }
+
+  @Test fun `archive denies expired command before lazy transition but keeps history readable`() {
+    val v = m4.start(M4_SYNTHETIC_FOLDER, "1100", id)
+    now = v.mission.deadline
+    archived = true
+    assertThatThrownBy { m4.decide(M4_SYNTHETIC_FOLDER, "1100", id, command(v, ReviewAction.REJECT)) }
+      .isInstanceOf(ResponseStatusException::class.java)
+    assertThat(m4.get(M4_SYNTHETIC_FOLDER, "1100", id)).isEqualTo(v)
+  }
+
+  @Test fun `a changed taxonomy hash closes a stale proposal without an assignment`() {
+    val v = m4.start(M4_SYNTHETIC_FOLDER, "1100", id)
+    catalogHash = "b".repeat(64)
+    assertThatThrownBy { m4.decide(M4_SYNTHETIC_FOLDER, "1100", id, command(v, ReviewAction.ACCEPT)) }
+      .isInstanceOf(ResponseStatusException::class.java)
+    assertThat(m4.get(M4_SYNTHETIC_FOLDER, "1100", id).mission.status).isEqualTo(MissionStatus.STALE)
+    assertThat(free).isTrue()
+  }
 
   @Test fun `two reads one immutable proposal and concurrent decisions have one winner`() {
     val pool = Executors.newFixedThreadPool(2)
@@ -255,7 +341,7 @@ class AgentMissionServiceTest {
     val plan = org.flywaydb.core.Flyway.configure()
     AgentMissionLocalConfiguration(environment()).missionMigrationLocations().customize(plan)
     assertThat(plan.locations.map { it.descriptor }).containsExactlyInAnyOrderElementsOf(target.combinedLocations.keys)
-    assertThat(target.combinedLocations.values.flatten().sorted()).containsExactlyElementsOf((1..27).toList())
+    assertThat(target.combinedLocations.values.flatten().sorted()).containsExactlyElementsOf((1..28).toList())
     for ((property, invalid) in mapOf(
       target.COMBINED to "false", "ritomer.journal.enabled" to "false", "spring.datasource.url" to CAMPAIGN_URL,
       "ritomer.journal.disposable-jdbc-url" to CAMPAIGN_URL, "spring.datasource.username" to CAMPAIGN_ROLE,
@@ -272,7 +358,11 @@ class AgentMissionServiceTest {
     fun environment() = MockEnvironment().withProperty("spring.datasource.url", CAMPAIGN_URL)
       .withProperty("spring.datasource.username", CAMPAIGN_ROLE).withProperty("ritomer.security.session.enabled","true")
       .withProperty("ritomer.ai.mapping-local-inference.enabled","true").also { it.setActiveProfiles("local") }
-    val config = AgentMissionLocalConfiguration(environment())
+    val config = AgentMissionLocalConfiguration(environment().withProperty("ritomer.missions.demo-duration", "PT2M"))
+    val historical = config.missionService(store, TenantAccessResolver { access }, folders, mapping, sdk)
+    val refused = org.junit.jupiter.api.assertThrows<ResponseStatusException> { historical.start(M4_SYNTHETIC_FOLDER, "1100", id) }
+    assertThat(refused.statusCode.value()).isEqualTo(404)
+    assertThat(store.rows).isEmpty()
     val source = org.mockito.Mockito.mock(javax.sql.DataSource::class.java)
     val alternate = org.mockito.Mockito.mock(javax.sql.DataSource::class.java)
     val beans = org.springframework.beans.factory.support.DefaultListableBeanFactory()

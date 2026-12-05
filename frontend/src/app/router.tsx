@@ -83,6 +83,7 @@ import type {
   ActiveTenant,
   EffectiveRolesHint
 } from "../lib/api/me";
+import { captureSessionGuard } from "../lib/api/http";
 import { createSessionCoordinator, safeReturnPath } from "../lib/api/session";
 import { formatLocalDate } from "../lib/format/date";
 
@@ -504,6 +505,14 @@ function ClosingFolderRoute({ meState, sessionActions }: {
   }
   // Every reader of the shared workpapers view participates in the same request order.
   const workspaceReads = useRef(0);
+  const mappingReads = useRef(0);
+  const currentMissionRoute = useRef<ClosingRouteState | null>(null);
+  useLayoutEffect(() => {
+    currentMissionRoute.current = state.kind === "closing_ready" && state.closingFolder.id === closingFolderId ? state : null;
+    return () => { currentMissionRoute.current = null; };
+  }, [state, closingFolderId]);
+  const controlsReads = useRef(0);
+  const financialReads = useRef(0);
   const importRequestIdRef = useRef(0);
   const historyRequestId = useRef(0);
 
@@ -557,6 +566,9 @@ function ClosingFolderRoute({ meState, sessionActions }: {
             balanceImportHistoryState: { kind: "loading" },
           });
 
+          const mappingRequest = ++mappingReads.current;
+          const controlsRequest = ++controlsReads.current;
+          const financialRequest = ++financialReads.current;
           const papersRequest = ++workspaceReads.current;
           const [
             controlsState,
@@ -605,16 +617,16 @@ function ClosingFolderRoute({ meState, sessionActions }: {
 
             return {
               ...currentState,
-              controlsState,
-              financialSummaryState,
-              financialStatementsStructuredState,
+              controlsState: controlsRequest === controlsReads.current ? controlsState : currentState.controlsState,
+              financialSummaryState: financialRequest === financialReads.current ? financialSummaryState : currentState.financialSummaryState,
+              financialStatementsStructuredState: financialRequest === financialReads.current ? financialStatementsStructuredState : currentState.financialStatementsStructuredState,
               workpapersState: papersRequest === workspaceReads.current ? workpapersState : currentState.workpapersState,
               balanceImportHistoryState,
-              manualMappingState,
+              manualMappingState: mappingRequest === mappingReads.current ? manualMappingState : currentState.manualMappingState,
               manualMappingSelectedTargets:
-                manualMappingState.kind === "ready"
+                mappingRequest === mappingReads.current && manualMappingState.kind === "ready"
                   ? createManualMappingSelectedTargets(manualMappingState.projection)
-                  : {}
+                  : currentState.manualMappingSelectedTargets
             };
           });
           return;
@@ -736,6 +748,14 @@ function ClosingFolderRoute({ meState, sessionActions }: {
   }
 
   const [unconfirmedMapping,setUnconfirmedMapping]=useState<string|null>(null);
+  async function readMissionMapping(): Promise<ManualMappingRefreshWarnings> {
+    const route = currentMissionRoute.current;
+    if (route?.kind !== "closing_ready" || route.closingFolder.id !== closingFolderId ||
+        route.activeTenant.tenantId !== meState.activeTenant.tenantId || route.manualMappingRefreshPending) {
+      return { mappingFailed: true };
+    }
+    return refreshManualMappingCoreSurfaces(route.activeTenant, route.closingFolder, "mission_read", { refreshSuggestions: false });
+  }
   async function reconcileMapping(){
     if(!unconfirmedMapping || state.kind!=="closing_ready")return;
     const {activeTenant,closingFolder}=state;
@@ -767,6 +787,7 @@ function ClosingFolderRoute({ meState, sessionActions }: {
       return;
     }
 
+    ++mappingReads.current;
     setState((currentState) => {
       if (currentState.kind !== "closing_ready") {
         return currentState;
@@ -858,6 +879,7 @@ function ClosingFolderRoute({ meState, sessionActions }: {
       return;
     }
 
+    ++mappingReads.current;
     setState((currentState) => {
       if (currentState.kind !== "closing_ready") {
         return currentState;
@@ -914,11 +936,13 @@ function ClosingFolderRoute({ meState, sessionActions }: {
   async function refreshAfterPosting() {
     if (state.kind !== "closing_ready") return;
     const tenant=state.activeTenant, folder=state.closingFolder;
+    const financialRequest = ++financialReads.current;
     const papersRequest = ++workspaceReads.current;
     const [summary,statements,papers]=await Promise.all([loadFinancialSummaryShellState(folder.id,folder,tenant),
       loadFinancialStatementsStructuredShellState(folder.id,folder,tenant),loadWorkpapersShellState(folder.id,folder,tenant)]);
     setState(current=>current.kind==="closing_ready" && current.closingFolder.id===folder.id && current.activeTenant.tenantId===tenant.tenantId ?
-      {...current,financialSummaryState:summary,financialStatementsStructuredState:statements,workpapersState:papersRequest === workspaceReads.current ? papers : current.workpapersState,
+      {...current,financialSummaryState:financialRequest === financialReads.current ? summary : current.financialSummaryState,
+        financialStatementsStructuredState:financialRequest === financialReads.current ? statements : current.financialStatementsStructuredState,workpapersState:papersRequest === workspaceReads.current ? papers : current.workpapersState,
         workpapersPanelRefreshKey:current.workpapersPanelRefreshKey+1,minimalAnnexRefreshRequestId:current.minimalAnnexRefreshRequestId+1}:current);
   }
 
@@ -940,6 +964,9 @@ function ClosingFolderRoute({ meState, sessionActions }: {
         ? refreshedClosingFolderState.closingFolder
         : closingFolder;
 
+    const mappingRequest = ++mappingReads.current;
+    const controlsRequest = ++controlsReads.current;
+    const financialRequest = ++financialReads.current;
     const papersRequest = ++workspaceReads.current;
     const [
       refreshedControlsState,
@@ -989,14 +1016,14 @@ function ClosingFolderRoute({ meState, sessionActions }: {
           refreshedClosingFolderState.kind === "ready"
             ? refreshedClosingFolderState.closingFolder
             : currentState.closingFolder,
-        controlsState: refreshedControlsState,
-        financialSummaryState: refreshedFinancialSummaryState,
-        financialStatementsStructuredState: refreshedFinancialStatementsStructuredState,
+        controlsState: controlsRequest === controlsReads.current ? refreshedControlsState : currentState.controlsState,
+        financialSummaryState: financialRequest === financialReads.current ? refreshedFinancialSummaryState : currentState.financialSummaryState,
+        financialStatementsStructuredState: financialRequest === financialReads.current ? refreshedFinancialStatementsStructuredState : currentState.financialStatementsStructuredState,
         workpapersState: papersRequest === workspaceReads.current ? refreshedWorkpapersState : currentState.workpapersState,
         balanceImportHistoryState: refreshedBalanceImportHistoryResult.state,
-        manualMappingState: refreshedManualMappingState,
+        manualMappingState: mappingRequest === mappingReads.current ? refreshedManualMappingState : currentState.manualMappingState,
         manualMappingSelectedTargets:
-          refreshedManualMappingState.kind === "ready"
+          mappingRequest === mappingReads.current && refreshedManualMappingState.kind === "ready"
             ? createManualMappingSelectedTargets(refreshedManualMappingState.projection)
             : currentState.manualMappingSelectedTargets,
         importState: nextImportState,
@@ -1010,9 +1037,14 @@ function ClosingFolderRoute({ meState, sessionActions }: {
   async function refreshManualMappingCoreSurfaces(
     activeTenant: ActiveTenant,
     closingFolder: ClosingFolderSummary,
-    successKind: Extract<ManualMappingMutationState, { kind: "put_success" | "delete_success" }>["kind"],
+    successKind: "put_success" | "delete_success" | "mission_read",
     options: { refreshSuggestions: boolean; preserveStatus?: boolean; confirmedMapping?: Awaited<ReturnType<typeof loadManualMappingShellState>> }
   ): Promise<ManualMappingRefreshWarnings> {
+    const session = captureSessionGuard();
+    const missionRead = successKind === "mission_read";
+    const mappingRequest = ++mappingReads.current;
+    const controlsRequest = ++controlsReads.current;
+    const financialRequest = ++financialReads.current;
     const papersRequest = ++workspaceReads.current;
     const [
       refreshedManualMappingState,
@@ -1035,23 +1067,39 @@ function ClosingFolderRoute({ meState, sessionActions }: {
       workpapersFailed: refreshedWorkpapersState.kind !== "ready"
     };
 
+    if (missionRead && (!session() || mappingRequest !== mappingReads.current || refreshWarnings.mappingFailed)) {
+      return { ...refreshWarnings, mappingFailed: true };
+    }
+
     setState((currentState) => {
       if (currentState.kind !== "closing_ready" || currentState.closingFolder.id !== closingFolder.id || currentState.activeTenant.tenantId !== activeTenant.tenantId) {
         return currentState;
       }
 
+      if (!session() || (missionRead && (mappingRequest !== mappingReads.current || currentState.manualMappingRefreshPending))) {
+        return currentState;
+      }
+
+      let selected = currentState.manualMappingSelectedTargets;
+      if (mappingRequest === mappingReads.current && refreshedManualMappingState.kind === "ready") {
+        selected = createManualMappingSelectedTargets(refreshedManualMappingState.projection);
+        if (missionRead && currentState.manualMappingState.kind === "ready") {
+          const previous = createManualMappingSelectedTargets(currentState.manualMappingState.projection);
+          for (const [code, draft] of Object.entries(currentState.manualMappingSelectedTargets)) {
+            if (code in selected && draft !== previous[code]) selected[code] = draft;
+          }
+        }
+      }
+
       return {
         ...currentState,
-        controlsState: refreshedControlsState,
-        financialSummaryState: refreshedFinancialSummaryState,
-        financialStatementsStructuredState: refreshedFinancialStatementsStructuredState,
+        controlsState: controlsRequest === controlsReads.current ? refreshedControlsState : currentState.controlsState,
+        financialSummaryState: financialRequest === financialReads.current ? refreshedFinancialSummaryState : currentState.financialSummaryState,
+        financialStatementsStructuredState: financialRequest === financialReads.current ? refreshedFinancialStatementsStructuredState : currentState.financialStatementsStructuredState,
         workpapersState: papersRequest === workspaceReads.current ? refreshedWorkpapersState : currentState.workpapersState,
-        manualMappingState: refreshedManualMappingState,
-        manualMappingSelectedTargets:
-          refreshedManualMappingState.kind === "ready"
-            ? createManualMappingSelectedTargets(refreshedManualMappingState.projection)
-            : currentState.manualMappingSelectedTargets,
-        manualMappingMutationState: options.preserveStatus ? currentState.manualMappingMutationState : {
+        manualMappingState: mappingRequest === mappingReads.current ? refreshedManualMappingState : currentState.manualMappingState,
+        manualMappingSelectedTargets: selected,
+        manualMappingMutationState: missionRead || options.preserveStatus ? currentState.manualMappingMutationState : {
           kind: successKind,
           refreshWarnings
         },
@@ -1144,6 +1192,7 @@ function ClosingFolderRoute({ meState, sessionActions }: {
       : undefined;
   const applyCurrentBatch = async (command:BatchMappingCommand):Promise<BatchMappingOutcome> => {
                   if (state.kind!=="closing_ready" || !canWriteManualMapping(state)) return {kind:"refused"};
+                  ++mappingReads.current;
                   setState(current => current.kind === "closing_ready" ? {...current,manualMappingRefreshPending:true} : current);
                   const outcome = await applyMappingBatch(closingFolderId,state.activeTenant,command);
                   await refreshManualMappingCoreSurfaces(state.activeTenant,state.closingFolder,"put_success",{refreshSuggestions:true,preserveStatus:true});
@@ -1188,6 +1237,7 @@ function ClosingFolderRoute({ meState, sessionActions }: {
     }
     if (reviewSource.current?.tenant!==stepTenant || reviewSource.current?.folder!==closingFolderId) return;
     let current = true;
+    const controlsRequest = ++controlsReads.current;
     const papersRequest = ++workspaceReads.current;
     setState(old=>old.kind==="closing_ready" && old.closingFolder.id===closingFolderId && old.activeTenant===stepTenant
       ? {...old,workpapersState:{kind:"loading"},controlsState:{kind:"loading"}} : old);
@@ -1195,7 +1245,7 @@ function ClosingFolderRoute({ meState, sessionActions }: {
       if (!current) return;
       reviewSource.current=null;
       setState(old=>old.kind==="closing_ready" && old.closingFolder.id===closingFolderId && old.activeTenant===stepTenant
-        ? {...old,workpapersState:papersRequest === workspaceReads.current ? papers : old.workpapersState,controlsState:controls,workpapersPanelRefreshKey:old.workpapersPanelRefreshKey+1} : old);
+        ? {...old,workpapersState:papersRequest === workspaceReads.current ? papers : old.workpapersState,controlsState:controlsRequest === controlsReads.current ? controls : old.controlsState,workpapersPanelRefreshKey:old.workpapersPanelRefreshKey+1} : old);
     });
     return ()=>{current=false;};
   },[activePanel,visitingReviewSource,stepTenant,reviewFolder,closingFolderId]);
@@ -1341,6 +1391,8 @@ function ClosingFolderRoute({ meState, sessionActions }: {
               }}><summary>Assistance{assistanceAccount ? " · compte " + assistanceAccount : ""}</summary>
               <AiMappingSuggestionsPanel
                 accountCode={assistanceAccount}
+                missionWritable={state.effectiveRoles?.includes("ACCOUNTANT") === true && state.closingFolder.status === "DRAFT"}
+                onReadMissionMapping={readMissionMapping}
                 activeTenant={state.activeTenant}
                 closingFolderId={state.closingFolder.id}
                 key={`ai-mapping-suggestion-${state.activeTenant.tenantId}-${state.closingFolder.id}`}

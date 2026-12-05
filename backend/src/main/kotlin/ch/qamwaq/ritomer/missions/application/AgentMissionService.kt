@@ -3,8 +3,9 @@ package ch.qamwaq.ritomer.missions.application
 import ch.qamwaq.ritomer.ai.access.*
 import ch.qamwaq.ritomer.closing.access.ClosingFolderAccess
 import ch.qamwaq.ritomer.identity.access.TenantAccessResolver
-import ch.qamwaq.ritomer.mapping.access.M2_SYNTHETIC_FOLDER
-import ch.qamwaq.ritomer.mapping.access.M2_SYNTHETIC_TENANT
+import ch.qamwaq.ritomer.closing.access.ClosingFolderAccessStatus
+import ch.qamwaq.ritomer.identity.access.TenantAccessContext
+import ch.qamwaq.ritomer.mapping.access.*
 import ch.qamwaq.ritomer.missions.domain.*
 import java.time.Clock
 import java.time.Duration
@@ -16,15 +17,21 @@ import org.springframework.web.server.ResponseStatusException
 
 class AgentMissionService(
   private val store: AgentMissionRepository, private val identity: TenantAccessResolver,
-  private val folders: ClosingFolderAccess, private val tools: AgentMissionTools,
-  private val sdk: MissionSimulationAccess, private val clock: Clock, private val lifetime: Duration
+  private val folders: ClosingFolderAccess, private val mapping: MappingMissionAccess,
+  private val sdk: MissionSimulationAccess, private val clock: Clock, private val lifetime: Duration,
+  private val assignmentsEnabled: Boolean = false
 ) {
+  private val tools = AgentMissionTools(mapping)
   init { require(!lifetime.isNegative && !lifetime.isZero) }
 
-  private fun scope(folder: UUID, account: String): MissionScope {
-    val current = identity.resolveRequiredTenantAccess()
+  private fun scope(folder: UUID, account: String, current: TenantAccessContext = identity.resolveRequiredTenantAccess()): MissionScope {
     if ("ACCOUNTANT" !in current.effectiveRoles) throw AccessDeniedException("Accountant role required.")
-    if (current.tenantId != M2_SYNTHETIC_TENANT || folder != M2_SYNTHETIC_FOLDER || account != "1000") missing()
+    if (current.tenantId != M2_SYNTHETIC_TENANT) missing()
+    when (folder) {
+      M2_SYNTHETIC_FOLDER -> if (account != "1000") missing()
+      M4_SYNTHETIC_FOLDER -> if (!assignmentsEnabled || account !in M4_SYNTHETIC_ACCOUNTS) missing()
+      else -> missing()
+    }
     return MissionScope(current.tenantId, folder, current.actorUserId, account)
   }
 
@@ -38,7 +45,7 @@ class AgentMissionService(
   }
 
   private fun event(m: AgentMission, at: Instant, action: String, actor: UUID?) =
-    MissionEvent(m.revision, at, action, actor, m.proposal?.id, m.proposal?.version)
+    MissionEvent(m.revision, at, action, actor, m.proposal?.id, m.proposal?.version, m.receipt)
 
   private fun recordChange(previous: AgentMission, next: AgentMission, at: Instant, action: String, author: UUID?): AgentMission {
     check(previous.status.open())
@@ -75,13 +82,15 @@ class AgentMissionService(
   fun start(folder: UUID, account: String, id: UUID): MissionView {
     val s = scope(folder, account)
     val (m, created) = store.transaction {
-      folders.lockRequired(s.tenantId, s.folderId)
+      val lockedFolder = folders.lockRequired(s.tenantId, s.folderId)
       if (scope(folder, account) != s) missing()
+      if (folder == M4_SYNTHETIC_FOLDER && lockedFolder.status != ClosingFolderAccessStatus.DRAFT) conflict()
       val existing = store.find(s, id, true)
       if (existing != null) return@transaction expire(existing) to false
       store.list(s).firstOrNull { it.status.open() }?.let { if (expire(it).status.open()) conflict() }
       val now = clock.instant()
-      val mission = AgentMission(id, s, now, now.plus(lifetime))
+      val mode = if (folder == M4_SYNTHETIC_FOLDER) DecisionMode.ASSIGNMENT else DecisionMode.REVIEW_ONLY
+      val mission = AgentMission(id, s, now, now.plus(lifetime), objective = "Préparer une proposition pour le compte $account", decisionMode = mode)
       if (!store.create(mission)) conflict()
       store.record(mission, event(mission, now, "STARTED", s.actorId))
       mission to true
@@ -105,7 +114,7 @@ class AgentMissionService(
       if (current.status != MissionStatus.RUNNING) return@locked current
       val admitted = change(current, AgentMissionTools.CATALOG, next = current.copy(reads = 2))
       if (!admitted.status.open()) return@locked admitted
-      catalog = tools.catalog()
+      catalog = tools.catalog(s)
       val read = expire(admitted)
       if (!read.status.open()) return@locked read
       if (catalog == null) return@locked close(read, MissionStatus.STALE)
@@ -154,28 +163,61 @@ class AgentMissionService(
 
   fun decide(folder: UUID, account: String, id: UUID, decision: MissionDecision): MissionView {
     val s = scope(folder, account)
+    val proposalRequired = decision.action != ReviewAction.CANCEL
+    if (decision.revision < 1 || (proposalRequired && (decision.proposalId == null || decision.proposalVersion == null)) ||
+        ((decision.proposalId == null) != (decision.proposalVersion == null)) ||
+        (decision.proposalVersion != null && decision.proposalVersion < 1) || (decision.action == ReviewAction.CORRECT &&
+        (decision.targetCode.isNullOrBlank() || decision.targetCode.length > 120)) ||
+        (decision.action != ReviewAction.CORRECT && decision.targetCode != null)) {
+      throw ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid decision payload")
+    }
     val outcome = when (decision.action) {
       ReviewAction.AGREE -> MissionStatus.AGREED
+      ReviewAction.ACCEPT, ReviewAction.CORRECT -> MissionStatus.APPLIED
       ReviewAction.REJECT -> MissionStatus.REJECTED
       ReviewAction.CANCEL -> MissionStatus.CANCELLED
     }
-    val result = locked(s, id, true) { m ->
+    val result = store.transaction {
+      val lockedFolder = folders.lockRequired(s.tenantId, folder)
+      val m = store.find(s, id, true) ?: missing()
+      val access = identity.resolveRequiredTenantAccess()
+      if (scope(folder, account, access) != s) missing()
+      if (folder == M4_SYNTHETIC_FOLDER && lockedFolder.status != ClosingFolderAccessStatus.DRAFT) conflict()
+      val assignment = m.decisionMode == DecisionMode.ASSIGNMENT
+      if ((assignment && decision.action == ReviewAction.AGREE) || (!assignment && outcome == MissionStatus.APPLIED)) conflict()
       if (decision.proposalId != m.proposal?.id || decision.proposalVersion != m.proposal?.version) conflict()
-      if (m.status == outcome && decision.revision == m.revision-1) return@locked m
-      if (m.revision != decision.revision || !m.status.open()) conflict()
-      if (m.status == MissionStatus.WAITING) {
-        val proposal = m.proposal ?: conflict()
-        if (!tools.current(s, proposal)) return@locked close(m, MissionStatus.STALE)
-      } else if (decision.action != ReviewAction.CANCEL) {
-        conflict()
+      if (m.status == outcome && decision.revision == m.revision - 1) {
+        if (assignment && outcome != MissionStatus.CANCELLED &&
+          (m.receipt?.action != decision.action || m.receipt.correctedTarget != decision.targetCode)) conflict()
+        return@transaction m
       }
-      val live = expire(m)
-      if (!live.status.open()) return@locked live
-      val detail = if (outcome == MissionStatus.CANCELLED && live.status == MissionStatus.RUNNING && live.trialId != null)
-        "CANCELLED_" + interruption(live).second else outcome.name
-      close(live, outcome, detail, s.actorId)
+      if (m.revision != decision.revision || !m.status.open()) conflict()
+      val p = m.proposal
+      if (m.status == MissionStatus.WAITING) {
+        if (p == null) conflict()
+        val catalog = tools.catalog(s)
+        if (catalog == null || !tools.current(s, p, catalog)) return@transaction close(m, MissionStatus.STALE)
+        if (decision.action == ReviewAction.CORRECT &&
+          (decision.targetCode == p.targetCode || catalog.candidates.none { it.code == decision.targetCode })) conflict()
+      } else if (decision.action != ReviewAction.CANCEL) conflict()
+
+      // One admission instant for the mutation, decision and event, even if the write crosses the deadline.
+      val admittedAt = clock.instant()
+      if (admittedAt >= m.deadline) return@transaction expire(m, admittedAt)
+      if (assignment && decision.action != ReviewAction.CANCEL) {
+        val proposal = requireNotNull(p)
+        val applied = if (outcome == MissionStatus.APPLIED)
+          mapping.applyToFreeAccount(access, folder, account, decision.targetCode ?: proposal.targetCode) else null
+        val receipt = DecisionReceipt(decision.action, m.revision, proposal.id, proposal.version, proposal.fingerprint,
+          proposal.targetCode, decision.targetCode, applied?.targetCode, applied?.id, s.actorId, admittedAt)
+        recordChange(m, m.copy(status = outcome, receipt = receipt), admittedAt, decision.action.name, s.actorId)
+      } else {
+        val detail = if (outcome == MissionStatus.CANCELLED && m.status == MissionStatus.RUNNING && m.trialId != null)
+          "CANCELLED_" + interruption(m).second else outcome.name
+        recordChange(m, m.copy(status = outcome), admittedAt, detail, s.actorId)
+      }
     }
-    if (result.status != outcome) conflict() // Expiry/staleness already committed.
+    if (result.status != outcome) conflict()
     return view(result)
   }
 

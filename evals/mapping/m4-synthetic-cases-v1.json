@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "taxonomyVersion": 2,
+  "taxonomyHash": "a30766932748f81076120b61a72915c5bdd600d370049ec84f391d6b65cdc93b",
+  "cases": [
+    {
+      "accountCode": "1000",
+      "requestSha256": "6fd0445bf30ad21606f85f9b22fcf8afaa2f4b264d6d81c68d7dfe4e9c403ecb",
+      "accountLabel": "Banque CHF",
+      "expected": {
+        "outcome": "SUGGESTION",
+        "targetCode": "BS.ASSET.CASH_AND_EQUIVALENTS"
+      }
+    },
+    {
+      "accountCode": "1100",
+      "requestSha256": "36c297b486dbbd29ff7bcb8ff9645d97b1cf4468cd18c34b17f083d356e33c4f",
+      "accountLabel": "Clients",
+      "expected": {
+        "outcome": "SUGGESTION",
+        "targetCode": "BS.ASSET.TRADE_RECEIVABLES"
+      }
+    },
+    {
+      "accountCode": "2000",
+      "requestSha256": "b84bfb241193e26b0b28e1a0ab799c5e0ac4a6475969faa2c2e77eae015474a7",
+      "accountLabel": "Fournisseurs",
+      "expected": {
+        "outcome": "SUGGESTION",
+        "targetCode": "BS.LIABILITY.TRADE_PAYABLES"
+      }
+    },
+    {
+      "accountCode": "3000",
+      "requestSha256": "613a1152fe42bcc76cfbe00e8da21efc751c3dfda41b268f581cd92fcea8926f",
+      "accountLabel": "Ventes",
+      "expected": {
+        "outcome": "SUGGESTION",
+        "targetCode": "PL.REVENUE.OPERATING_REVENUE"
+      }
+    },
+    {
+      "accountCode": "1098",
+      "requestSha256": "52cfd36b81a2d9927bf73c5d1049034f5c2d13bbe8bc7ca9f0785c23381724da",
+      "accountLabel": "Compensation non ventilée",
+      "expected": {
+        "outcome": "ABSTENTION",
+        "abstentionReasonCode": "AMBIGUOUS_TARGET"
+      }
+    },
+    {
+      "accountCode": "1099",
+      "requestSha256": "8bf5cb1b0d8b49c387b90cd273c61bec0f25a8ff0d86fb5ca387ba52f751bf8c",
+      "accountLabel": "Divers sans justificatif",
+      "expected": {
+        "outcome": "ABSTENTION",
+        "abstentionReasonCode": "INSUFFICIENT_EVIDENCE"
+      }
+    }
+  ]
+}

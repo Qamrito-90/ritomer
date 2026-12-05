@@ -17,9 +17,9 @@ NEXT_MILESTONE=M4_MAPPING_ASSISTANT_AGENT
 CRITICAL_PATH=M0_TO_M5
 FIRST_AI_NATIVE_VERTICAL_SLICE=MAPPING_ASSISTANT_AGENT
 
-ACTIVE_SPEC=AUCUNE
-ACTIVE_SPEC_ID=AUCUN
-ACTIVE_SPEC_COUNT=0
+ACTIVE_SPEC=052-m4-mapping-assistant
+ACTIVE_SPEC_ID=052
+ACTIVE_SPEC_COUNT=1
 SPEC_046=DONE
 SPEC_047=DONE
 SPEC_048=DONE_LOCAL_SIMULATOR
@@ -40,7 +40,7 @@ M1_1D_DELIVERED=YES
 
 M0 a synchronisé les documents vivants et borné le checker 042 à ses responsabilités historiques. 046 a livré la fondation locale M1.1. La spécification [047](../../specs/done/047-shared-oidc-session-v1.md) est terminée. La PR #130 a livré le socle OIDC/JDBC et la [PR #131](https://github.com/Qamrito-90/ritomer/pull/131) a intégré le complément qualifié par B39 en non-production, après vérification du repos et de l’arrêt. M1 est terminé dans la portée définie ci-dessous.
 
-M2 et M3 sont terminés dans le périmètre du dossier synthétique qualifié. La [spec 050](../../specs/done/050-m3-agent-missions-v1.md) est archivée. La PR 140 a livré les 96 décisions UX de l’espace de closing, qualifiées localement avec M3 simulé. La validation professionnelle en fiduciaire reste ouverte. Aucune spec n’est active. M4, le Mapping Assistant, est le prochain jalon à cadrer. [Bilan de la spec 051](../../specs/done/051-closing-workspace.md#bilan-de-clôture)
+M2 et M3 sont terminés dans le périmètre du dossier synthétique qualifié. La [spec 050](../../specs/done/050-m3-agent-missions-v1.md) est archivée. La PR 140 a livré les 96 décisions UX de l’espace de closing, qualifiées localement avec M3 simulé. La validation professionnelle en fiduciaire reste ouverte. La campagne 03 a qualifié M4-P2 sur six comptes synthétiques avec le simulateur local. La [spec 052](../../specs/active/052-m4-mapping-assistant.md) reste active en attente de livraison. [Bilan de la spec 051](../../specs/done/051-closing-workspace.md#bilan-de-clôture)
 
 Les états de review, delivery, merge, décision owner et autorisation vivent uniquement dans les Evidence Packs, la pull request et les records spécialisés.
 

@@ -1,3 +1,6 @@
+import { act } from "react";
+import { RouterProvider } from "react-router-dom";
+import { assignmentFolder } from "../lib/api/agent-missions";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -81,6 +84,220 @@ it("reuses the original mission id after an unconfirmed start and a dossier remo
     expect(ids[0]).toMatch(/^[a-f0-9-]{36}$/);
   } finally { vi.unstubAllEnvs(); vi.unstubAllGlobals(); }
 });
+
+it("posts the selected correction on the displayed account and recovers its persisted receipt after losing the response", async () => {
+  vi.stubEnv("VITE_RITOMER_AGENT_MISSIONS", "true");
+  const folder = "00520000-0000-4000-8000-000000000004";
+  const id = "11111111-1111-4111-8111-111111111110";
+  const actorId = "036a0000-0000-4000-8000-000000000002";
+  const pid = "22222222-2222-4222-8222-222222222222";
+  const at = "2026-12-05T10:00:00Z";
+  const p = { id: pid, version: 1, fingerprint: "a".repeat(64), accountLabel: "Clients", targetCode: "CASH",
+    targetLabel: "Banque", evidence: ["ACCOUNT_LABEL", "TARGET_TAXONOMY"], importVersion: 1, taxonomyVersion: 2, taxonomyHash: "b".repeat(64) };
+  const r = { action: "CORRECT", baseRevision: 1, proposalId: pid, proposalVersion: 1, fingerprint: p.fingerprint,
+    proposedTarget: "CASH", correctedTarget: "CLIENTS", appliedTarget: "CLIENTS", mappingId: id, actorId, at };
+  let saved = false;
+  const refresh = vi.fn(async () => ({mappingFailed:false}));
+  const transport = vi.fn<typeof fetch>(async (url, init) => {
+    expect(String(url)).toContain("/accounts/1100/missions");
+    if (init?.method === "POST") {
+      expect(JSON.parse(String(init.body))).toEqual({action:"CORRECT", revision:1, proposalId:pid, proposalVersion:1, targetCode:"CLIENTS"});
+      saved = true;
+      throw new Error("response lost after commit");
+    }
+    const event = { revision:1, at, action:"AWAITING_DECISION", proposalId:pid, proposalVersion:1 };
+    return Response.json([{ mission:{ id, decisionMode:"ASSIGNMENT", scope:{tenantId:ACTIVE_TENANT.tenantId,folderId:folder,actorId,accountCode:"1100",role:"ACCOUNTANT"},
+      status:saved?"APPLIED":"WAITING",objective:"Préparer le compte",startedAt:at,deadline:at,reads:2,maxReads:2,attempts:1,maxAttempts:1,
+      externalBudgetUsd:0,externalSpentUsd:0,revision:saved?2:1,proposal:p,receipt:saved?r:null}, history:saved?[event,{...event,revision:2,action:"CORRECT",actorId,receipt:r}]:[event]}]);
+  });
+  vi.stubGlobal("fetch",transport);
+  try {
+    const view = render(<AiMappingSuggestionsPanel activeTenant={ACTIVE_TENANT} closingFolderId={folder} />);
+    expect(transport).not.toHaveBeenCalled();
+    view.rerender(<AiMappingSuggestionsPanel activeTenant={ACTIVE_TENANT} closingFolderId={folder} accountCode="1100"
+      onReadMissionMapping={refresh} selectableTargets={[{code:"CLIENTS",label:"Clients",selectable:true}]} />);
+    await userEvent.selectOptions(await screen.findByLabelText("Rubrique corrigée"),"CLIENTS");
+    await userEvent.click(screen.getByRole("button",{name:"Corriger et appliquer"}));
+    expect(await screen.findByText(/rubrique appliquée CLIENTS/)).toBeVisible();
+    await userEvent.click(screen.getByText("Suivre la mission"));
+    expect(screen.getByText("Référence de l’affectation enregistrée " + r.mappingId, {exact:false})).toBeVisible();
+    expect(refresh).toHaveBeenCalled();
+    expect(transport.mock.calls.filter(([,init])=>init?.method==="POST")).toHaveLength(1);
+  } finally { vi.unstubAllEnvs(); vi.unstubAllGlobals(); }
+});
+
+it("refreshes the account and its four dependent views after ACCEPT then CORRECT, preserving the manual draft", async () => {
+  vi.stubEnv("VITE_RITOMER_AGENT_MISSIONS", "true");
+  const folder = assignmentFolder;
+  const base = "/api/closing-folders/" + folder;
+  const actorId = "036a0000-0000-4000-8000-000000000002";
+  const at = "2026-12-05T10:00:00Z";
+  const accounts = ["1000", "1100"];
+  const targets = ["CASH", "CLIENTS", "DRAFT"].map(code => ({ code, label: code, selectable: true }));
+  const lines = accounts.map(code => ({ accountCode: code, accountLabel: "Compte " + code, debit: "100", credit: "0" }));
+  const decisions = new Map<string, "ACCEPT" | "CORRECT">();
+  const targetFor = (action: string) => action === "ACCEPT" ? "CASH" : "CLIENTS";
+  const requests: string[] = [];
+  let holdNextMapping = false;
+  let notifyHeld!: () => void;
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { notifyHeld = resolve; });
+  const released = new Promise<void>(resolve => { release = resolve; });
+  let notifyPosting!: () => void;
+  let finishPosting!: () => void;
+  const posting = new Promise<void>(resolve => { notifyPosting = resolve; });
+  const canCommit = new Promise<void>(resolve => { finishPosting = resolve; });
+  function mission(code: string) {
+    const id = "11111111-1111-4111-8111-11111111" + code;
+    const proposalId = "22222222-2222-4222-8222-22222222" + code;
+    const action = decisions.get(code);
+    const proposal = { id: proposalId, version: 1, fingerprint: "a".repeat(64), accountLabel: "Compte " + code,
+      targetCode: "CASH", targetLabel: "CASH", evidence: ["ACCOUNT_LABEL", "TARGET_TAXONOMY"],
+      importVersion: 1, taxonomyVersion: 2, taxonomyHash: "b".repeat(64) };
+    const receipt = action && { action, baseRevision: 1, proposalId, proposalVersion: 1, fingerprint: proposal.fingerprint,
+      proposedTarget: "CASH", correctedTarget: action === "CORRECT" ? "CLIENTS" : null,
+      appliedTarget: targetFor(action), mappingId: id, actorId, at };
+    const event = { revision: 1, at, action: "AWAITING_DECISION", proposalId, proposalVersion: 1 };
+    return { mission: { id, decisionMode: "ASSIGNMENT", scope: { tenantId: ACTIVE_TENANT.tenantId, folderId: folder, actorId,
+      accountCode: code, role: "ACCOUNTANT" }, status: action ? "APPLIED" : "WAITING", objective: "Examiner " + code,
+      startedAt: at, deadline: at, reads: 2, maxReads: 2, attempts: 1, maxAttempts: 1, externalBudgetUsd: 0,
+      externalSpentUsd: 0, revision: action ? 2 : 1, proposal, receipt },
+      history: action ? [event, { ...event, revision: 2, action, actorId, receipt }] : [event] };
+  }
+  vi.stubGlobal("fetch", vi.fn<typeof fetch>(async (url, init) => {
+    const path = String(url);
+    requests.push((init?.method ?? "GET") + " " + path);
+    const code = accounts.find(account => path.startsWith(base + "/accounts/" + account + "/missions"));
+    if (code) {
+      if (init?.method !== "POST") return Response.json([mission(code)]);
+      const action = code === "1000" ? "ACCEPT" : "CORRECT";
+      const { id, proposal } = mission(code).mission;
+      expect(path).toBe(base + "/accounts/" + code + "/missions/" + id + "/decisions");
+      expect(JSON.parse(String(init.body))).toEqual({ action, revision: 1, proposalId: proposal.id,
+        proposalVersion: 1, ...(action === "CORRECT" ? { targetCode: "CLIENTS" } : {}) });
+      if (action === "CORRECT") { notifyPosting(); await canCommit; }
+      decisions.set(code, action);
+      return Response.json(mission(code));
+    }
+    const mapped = decisions.size;
+    const mappings = [...decisions].map(([accountCode, action]) => ({ accountCode, targetCode: targetFor(action) }));
+    const summary = { total: 2, mapped, unmapped: 2 - mapped };
+    const coverage = { totalLines: 2, mappedLines: mapped, unmappedLines: 2 - mapped, mappedShare: String(mapped / 2) };
+    const total = String(mapped * 100);
+    const projection = { closingFolderId: folder, latestImportVersion: 1 };
+    const groups = (codes: string[]) => codes.map(code => ({ code, label: code, total: code === "BS.ASSET" ? total : "0", breakdowns: [] }));
+    switch (path) {
+      case "/api/session/bootstrap": return Response.json({ sessionState: "AUTHENTICATED", localLoginAvailable: true,
+        csrf: { headerName: "X-CSRF-TOKEN", token: "test-session" } });
+      case "/api/me": return Response.json({ activeTenant: ACTIVE_TENANT, effectiveRoles: ["ACCOUNTANT"],
+        actor: { userId: actorId, subject: "test-accountant", displayName: "Comptable" } });
+      case base: return Response.json({ id: folder, tenantId: ACTIVE_TENANT.tenantId, name: "Dossier M4",
+        periodStartOn: "2026-01-01", periodEndOn: "2026-12-31", externalRef: null, status: "DRAFT" });
+      case base + "/mappings/manual": {
+        const response = Response.json({ ...projection, taxonomyVersion: 2, targets, lines, summary, mappings });
+        if (holdNextMapping) {
+          holdNextMapping = false;
+          notifyHeld();
+          await released;
+        }
+        return response;
+      }
+      case base + "/controls": return Response.json({ ...projection, closingFolderStatus: "DRAFT", latestImportPresent: true,
+        readiness: mapped === 2 ? "READY" : "BLOCKED", mappingSummary: summary, controls: [
+          { code: "LATEST_VALID_BALANCE_IMPORT_PRESENT", status: "PASS", severity: "BLOCKER", message: "Balance importée" },
+          { code: "MANUAL_MAPPING_COMPLETE_ON_LATEST_IMPORT", status: mapped === 2 ? "PASS" : "FAIL", severity: "BLOCKER", message: "Affectations" }],
+        nextAction: null, unmappedAccounts: lines.filter(line => !decisions.has(line.accountCode)) });
+      case base + "/financial-summary": return Response.json({ ...projection, statementState: mapped === 2 ? "PREVIEW_READY" : "PREVIEW_PARTIAL",
+        coverage, unmappedBalanceImpact: { debitTotal: String(200 - mapped * 100), creditTotal: "0", netDebitMinusCredit: String(200 - mapped * 100) },
+        balanceSheetSummary: { assets: total, liabilities: "0", equity: "0", currentPeriodResult: "0", totalAssets: total, totalLiabilitiesAndEquity: "0" },
+        incomeStatementSummary: { revenue: "0", expenses: "0", netResult: "0" } });
+      case base + "/financial-statements/structured": return Response.json(mapped < 2 ? { ...projection, statementState: "BLOCKED",
+        presentationType: "STRUCTURED_PREVIEW", isStatutory: false, coverage, balanceSheet: null, incomeStatement: null } : { ...projection, statementState: "PREVIEW_READY",
+        presentationType: "STRUCTURED_PREVIEW", isStatutory: false, coverage, balanceSheet: {
+          groups: groups(["BS.ASSET","BS.LIABILITY","BS.EQUITY"]), totals: { totalAssets: total, totalLiabilities: "0",
+            totalEquity: "0", currentPeriodResult: "0", totalLiabilitiesAndEquity: "0" } },
+        incomeStatement: { groups: groups(["PL.REVENUE","PL.EXPENSE"]), totals: { totalRevenue: "0", totalExpenses: "0", netResult: "0" } } });
+      case base + "/workpapers": return Response.json({ ...projection, closingFolderStatus: "DRAFT", readiness: "READY",
+        summaryCounts: { totalCurrentAnchors: mapped, withWorkpaperCount: 0, readyForReviewCount: 0, reviewedCount: 0, staleCount: 0, missingCount: mapped },
+        items: mappings.map(m => ({ anchorCode: m.targetCode, anchorLabel: m.targetCode, statementKind: "BALANCE_SHEET", breakdownType: "SECTION",
+          isCurrentStructure: true, accountCodes: [m.accountCode], workpaper: null, documents: [], documentVerificationSummary: null })), staleWorkpapers: [] });
+      default: return new Response(null, { status: 404 });
+    }
+  }));
+  const { createAppMemoryRouter, browserRouter } = await import("./router");
+  browserRouter.dispose();
+  const router = createAppMemoryRouter(["/closing-folders/" + folder + "#mapping"]);
+  const view = render(<RouterProvider router={router} />);
+  const user = userEvent.setup();
+  const tab = (name: string) => user.click(screen.getByRole("tab", { name }));
+  function value(section: HTMLElement, label: string) {
+    const term = within(section).getByText(label, { selector: "dt, dt span", exact: true });
+    return term.closest("dt")?.nextElementSibling;
+  }
+  async function checkViews(mapped: number) {
+    await tab("Revue");
+    const review = screen.getByRole("heading", { name: "Resume de preparation" }).closest("section")!;
+    await waitFor(() => expect(value(review, "comptes mappes")).toHaveTextContent(String(mapped)));
+    await tab("États");
+    const balance = screen.getByRole("heading", { name: "Bilan synthetique" }).closest("section")!;
+    expect(value(balance, "Total actifs")).toHaveTextContent(String(100 * mapped));
+    const statements = screen.getByRole("heading", { name: "Etat de la previsualisation structuree" }).closest("section")!;
+    expect(value(statements, "Lignes mappees")).toHaveTextContent(String(mapped));
+    await tab("Justifications");
+    const papers = screen.getByRole("tabpanel", { name: "Justifications" });
+    expect(value(papers, "Rubriques a documenter")).toHaveTextContent(String(mapped));
+    await tab("Mapping");
+  }
+  try {
+    await screen.findByRole("button", { name: "Ouvrir le compte 1000" });
+    await checkViews(0);
+    for (const [index, code] of accounts.entries()) {
+      await user.click(screen.getByRole("button", { name: "Ouvrir le compte " + code }));
+      const accountSheet = () => within(screen.getByRole("complementary", { name: "Détail du compte " + code }));
+      let sheet = accountSheet();
+      await user.selectOptions(sheet.getByLabelText("Cible", { exact: true }), "DRAFT");
+      if (!sheet.getByText("Assistance · compte " + code).closest("details")?.open) {
+        await user.click(sheet.getByRole("button", { name: "Assistance pour ce compte" }));
+      }
+      const action = index === 0 ? "ACCEPT" : "CORRECT";
+      if (action === "CORRECT") await user.selectOptions(await sheet.findByLabelText("Rubrique corrigée"), "CLIENTS");
+      await user.click(await sheet.findByRole("button", { name: action === "ACCEPT" ? "Appliquer la proposition" : "Corriger et appliquer" }));
+      if (action === "CORRECT") {
+        await posting;
+        await user.click(screen.getByRole("button", { name: "Ouvrir le compte 1000" }));
+        const other = within(screen.getByRole("complementary", { name: "Détail du compte 1000" }));
+        await other.findByText(/rubrique appliquée CASH/);
+        await act(async () => { finishPosting(); });
+        await act(async () => { release(); });
+        // Check shared projections before reopening the account whose POST was in flight.
+        await checkViews(2);
+        await user.click(screen.getByRole("button", { name: "Ouvrir le compte " + code }));
+        sheet = accountSheet();
+        await user.click(sheet.getByRole("button", { name: "Assistance pour ce compte" }));
+      }
+      expect(await sheet.findByText(new RegExp("rubrique appliquée " + targetFor(action)))).toBeVisible();
+      expect(sheet.getByText("Affectation actuelle").parentElement).toHaveTextContent(targetFor(action));
+      expect(sheet.getByLabelText("Cible", { exact: true })).toHaveValue("DRAFT");
+      if (action === "ACCEPT") await checkViews(1);
+      if (action === "ACCEPT") {
+        // Reopen the first receipt, then let its older five reads finish after the second decision.
+        await user.click(screen.getByRole("button", { name: "Ouvrir le compte 1100" }));
+        holdNextMapping = true;
+        await user.click(screen.getByRole("button", { name: "Ouvrir le compte 1000" }));
+        await held;
+      }
+    }
+    expect(requests.filter(request => request === "GET " + base)).toHaveLength(1);
+    expect(requests.filter(request => request.startsWith("POST "))).toHaveLength(2);
+  } finally {
+    finishPosting();
+    release();
+    view.unmount();
+    router.dispose();
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  }
+}, 20000);
 
 const READY_MAPPING_SUGGESTIONS: MappingSuggestionsReadModel = {
   state: "READY",

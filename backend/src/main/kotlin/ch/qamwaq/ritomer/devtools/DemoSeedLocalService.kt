@@ -606,6 +606,7 @@ internal enum class DemoSeedLocalVariant(
   val datasetClassification: String? = null,
   val enforceExactActiveRoles: Boolean = false
 ) {
+  M4_ASSISTANT("m4-assistant", DemoSeedLocalDataset.m4Folder),
   M2_BANK(
     propertyValue = "m2-bank",
     folderDataset = DemoSeedLocalDataset.m2BankFolder
@@ -708,6 +709,22 @@ internal object DemoSeedLocalDataset {
         "1000", "Local Bank CHF", BigDecimal.ZERO, BigDecimal.ZERO)
     ),
     manualMappings = emptyList()
+  )
+
+  val m4Folder = m2BankFolder.copy(
+    closingFolderId = UUID.fromString("00520000-0000-4000-8000-000000000004"),
+    closingFolderName = "M4 — Affectations synthétiques",
+    closingFolderExternalRef = "M4-SYNTHETIC",
+    balanceImportId = UUID.fromString("00520000-0000-4000-8000-000000000005"),
+    sourceFileName = "m4-synthetic-accounts.csv",
+    balanceLines = listOf(
+      DemoBalanceLine(UUID.fromString("00520000-0000-4000-8000-000000000101"), 1, "1000", "Banque CHF", BigDecimal.ZERO, BigDecimal.ZERO),
+      DemoBalanceLine(UUID.fromString("00520000-0000-4000-8000-000000000102"), 2, "1100", "Clients", BigDecimal.ZERO, BigDecimal.ZERO),
+      DemoBalanceLine(UUID.fromString("00520000-0000-4000-8000-000000000103"), 3, "2000", "Fournisseurs", BigDecimal.ZERO, BigDecimal.ZERO),
+      DemoBalanceLine(UUID.fromString("00520000-0000-4000-8000-000000000104"), 4, "3000", "Ventes", BigDecimal.ZERO, BigDecimal.ZERO),
+      DemoBalanceLine(UUID.fromString("00520000-0000-4000-8000-000000000105"), 5, "1098", "Compensation non ventilée", BigDecimal.ZERO, BigDecimal.ZERO),
+      DemoBalanceLine(UUID.fromString("00520000-0000-4000-8000-000000000106"), 6, "1099", "Divers sans justificatif", BigDecimal.ZERO, BigDecimal.ZERO)
+    )
   )
 
   val primaryFolder: DemoSeedLocalFolderDataset = DemoSeedLocalFolderDataset(
