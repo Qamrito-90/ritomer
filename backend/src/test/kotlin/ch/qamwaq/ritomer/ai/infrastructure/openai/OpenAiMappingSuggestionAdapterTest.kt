@@ -39,6 +39,7 @@ class LocalMappingSimulator(
   val trialIds = CopyOnWriteArrayList<String>()
   val wireHashes = CopyOnWriteArrayList<String>()
   @Volatile var scenario = "suggestion"
+  @Volatile var scenarioResult: Map<String, Any>? = null
 
   init {
     server.createContext("/v1/chat/completions") { exchange ->
@@ -80,7 +81,7 @@ class LocalMappingSimulator(
           "suggestion-missing" -> proposed + ("evidenceCodes" to listOf("ACCOUNT_LABEL"))
           "suggestion-duplicate" -> proposed + ("evidenceCodes" to listOf("ACCOUNT_LABEL", "ACCOUNT_LABEL"))
           "unknown" -> proposed + ("targetCode" to "UNKNOWN")
-          else -> proposed
+          else -> scenarioResult ?: proposed
         }
         val content = if (scenarioNow == "invalid") "invalid" else mapper.writeValueAsString(mapOf("result" to row))
         val reportedInput = when (scenarioNow) {
@@ -138,6 +139,38 @@ class OpenAiMappingSuggestionAdapterTest {
   private val candidates = listOf(MappingInferenceCandidate("TEST.FIRST", "First test category"),
     MappingInferenceCandidate("TEST.SECOND", "Second test category"))
   private val input = MappingInferenceInput("1000", "Local Bank CHF", candidates)
+
+  @Test fun `six M4 synthetic cases pin exact SDK bytes and decode expected outcomes on loopback`() {
+    val catalog = ch.qamwaq.ritomer.mapping.access.currentMissionCatalog(
+      ch.qamwaq.ritomer.mapping.application.ClasspathManualMappingTargetCatalog())
+    val corpus = ObjectMapper().readTree(java.io.File("../evals/mapping/m4-synthetic-cases-v1.json"))
+    val inputs = ch.qamwaq.ritomer.mapping.access.M4_SYNTHETIC_ACCOUNTS
+    assertThat(catalog.candidates).hasSize(24)
+    assertThat(catalog.version).isEqualTo(corpus["taxonomyVersion"].intValue())
+    assertThat(corpus["cases"].associate { it["accountCode"].asText() to it["accountLabel"].asText() }).isEqualTo(inputs)
+    assertThat(catalog.hash).isEqualTo(corpus["taxonomyHash"].asText())
+    for (row in corpus["cases"]) {
+      val account = row["accountCode"].asText()
+      val input = MappingInferenceInput(account, inputs.getValue(account), catalog.candidates)
+      val expected = row["expected"]
+      val target = expected["targetCode"]?.asText()
+      val outcome = if (target != null) MappingInferenceResult.Suggestion(target)
+        else MappingInferenceResult.Abstention(AbstentionReason.valueOf(expected["abstentionReasonCode"].asText()))
+      simulator.scenarioResult = if (target != null) mapOf("outcome" to "SUGGESTION", "targetCode" to target,
+        "evidenceCodes" to listOf("ACCOUNT_LABEL", "TARGET_TAXONOMY")) else mapOf("outcome" to "ABSTENTION",
+        "abstentionReasonCode" to expected["abstentionReasonCode"].asText(), "evidenceCodes" to listOf("ACCOUNT_LABEL"))
+      armSimulatedTrial(state)
+      assertThat(adapter.infer(input).result).isEqualTo(outcome)
+      val wire = simulator.wireHashes.last()
+      val fields = ObjectMapper().readTree(simulator.requests.last().at("/messages/1/content").textValue()).fieldNames().asSequence().toSet()
+      assertThat(fields).containsExactlyInAnyOrder("accountCode", "sanitizedAccountLabel", "candidates")
+      armSimulatedTrial(state, missionHash = wire)
+      val grant = requireNotNull(adapter.currentGrant())
+      assertThat(adapter.simulate(input, grant) { consume -> consume() }.result).isEqualTo(outcome)
+      assertThat(adapter.inspect(grant).name).isEqualTo("RECEIPT")
+      assertThat(wire).isEqualTo(row["requestSha256"].asText())
+    }
+  }
 
   @Test fun `mission grant binds exact request purpose UUID and local receipt`() {
     infer()

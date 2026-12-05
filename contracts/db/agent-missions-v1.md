@@ -21,3 +21,11 @@ Le démarrage de démonstration possède un seul processus backend sur la base e
 ## Dossier de closing intégré en local
 
 L’activation explicite de `ritomer.closing-missions.enabled=true` réunit V12 et les migrations du journal dans un seul historique Flyway V1 à V27. L’environnement exige le profil local exclusif, une seule DataSource, la base et le rôle `ritomer_ux_m3` sur 127.0.0.1:15471, le schéma public, le verrou du processus et le simulateur. Le démarrage accepte une cible neuve ou un historique complet validé. La réconciliation des missions s’exécute sur la même base après redémarrage. L’accord sur la proposition reste un acte distinct de l’affectation manuelle.
+
+## Décision M4 sur dossier synthétique
+
+Dans la configuration combinée, V28 étend l’historique complet V1–V27 validé par Flyway. Le profil M3 autonome demeure en V12 et n’utilise aucune colonne V28. Les snapshots antérieurs sans mode se lisent en REVIEW_ONLY. Un accord AGREED, même décidé après migration sur une mission existante, conserve le compte libre.
+
+Une nouvelle mission du dossier M4 possède le mode ASSIGNMENT. Une transaction verrouille le dossier puis la mission, confirme l’autorité de session, l’import, la ligne libre, le catalogue et la proposition. ACCEPT applique la cible persistée. CORRECT exige une autre feuille admissible. Le reçu associe la révision de base, l’action, la cible proposée et la correction éventuelle, l’UUID d’affectation et sa cible, l’acteur, l’heure et l’empreinte. La cible effective et l’UUID sont relus dans la projection après l’upsert. REJECT conserve un reçu sans affectation. Un événement append-only conserve le reçu de chaque décision. L’audit MISSION_ACCEPT ou MISSION_CORRECT retrouve MANUAL_MAPPING.CREATED par tenant et UUID d’affectation. La suppression manuelle ultérieure conserve ces traces.
+
+Le rejeu identique, dans le même scope, retrouve le reçu. Une action ou une cible concurrente divergente sur la même révision donne 409. Un dossier archivé reste consultable. Les GET ne produisent aucun événement. La fiche distingue la décision historique de l’affectation actuelle. [Qualification locale de la spec 052](../../specs/active/052-m4-mapping-assistant.md#qualification-locale)

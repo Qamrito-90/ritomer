@@ -8,6 +8,8 @@ Il ne remplace ni les ADRs, ni les specs, ni les contrats, ni les runbooks. Il f
 
 ## Ce qui est vrai maintenant
 
+Le candidat M4 raccorde les missions à la commande déterministe du module de mapping sur la configuration combinée V28. Le reçu, l’affectation et les audits partagent la transaction du dossier. [Spec 052](../../specs/active/052-m4-mapping-assistant.md)
+
 - Le produit s'execute dans un monolithe modulaire Kotlin / Spring Boot.
 - Les frontieres de modules sont strictes et verifiees.
 - L'API publique V1 reste REST-first.

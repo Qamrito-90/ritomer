@@ -5,6 +5,15 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 
 class DemoSeedLocalDatasetTest {
+  @Test fun `M4 fixture matches the finite source admitted by mapping`() {
+    val dataset = requireNotNull(DemoSeedLocalVariant.fromPropertyValue("m4-assistant")).folderDataset
+    assertThat(dataset.closingFolderId).isEqualTo(ch.qamwaq.ritomer.mapping.access.M4_SYNTHETIC_FOLDER)
+    assertThat(dataset.sourceFileName).isEqualTo(ch.qamwaq.ritomer.mapping.access.M4_SOURCE_FILE)
+    assertThat(dataset.balanceLines).hasSize(6)
+    assertThat(dataset.balanceLines.associate { it.accountCode to it.accountLabel })
+      .isEqualTo(ch.qamwaq.ritomer.mapping.access.M4_SYNTHETIC_ACCOUNTS)
+    assertThat(dataset.manualMappings).isEmpty()
+  }
   @Test
   fun `M2 has one balanced synthetic account ready for manual mapping`() {
     val folder = requireNotNull(DemoSeedLocalVariant.fromPropertyValue("m2-bank")).folderDataset

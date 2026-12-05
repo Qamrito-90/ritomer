@@ -4,6 +4,10 @@ import ch.qamwaq.ritomer.ai.access.MappingInferenceCandidate
 import ch.qamwaq.ritomer.closing.access.ClosingFolderAccess
 import ch.qamwaq.ritomer.closing.access.ClosingFolderAccessStatus
 import ch.qamwaq.ritomer.imports.access.BalanceImportAccess
+import ch.qamwaq.ritomer.identity.access.TenantAccessContext
+import ch.qamwaq.ritomer.mapping.application.ManualMappingService
+import ch.qamwaq.ritomer.mapping.application.ManualMappingUpsertCommand
+import ch.qamwaq.ritomer.mapping.application.ManualMappingUpsertOutcome
 import ch.qamwaq.ritomer.mapping.application.ManualMappingTargetCatalog
 import ch.qamwaq.ritomer.mapping.application.ManualMappingTargetGranularity
 import ch.qamwaq.ritomer.mapping.application.MappingSuggestionV2Transformer
@@ -15,7 +19,10 @@ data class MissionAccount(val code: String, val label: String, val importVersion
 data class MissionCatalog(val version: Int, val hash: String, val candidates: List<MappingInferenceCandidate>)
 data class MissionMappingProposal(val targetCode: String, val targetLabel: String, val fingerprint: String, val evidence: List<String>)
 
+data class AppliedMissionMapping(val id: UUID, val targetCode: String)
+
 interface MappingMissionAccess {
+  fun applyToFreeAccount(access: TenantAccessContext, folder: UUID, account: String, target: String): AppliedMissionMapping
   fun freeAccount(tenant: UUID, folder: UUID, account: String): MissionAccount?
   fun catalog(): MissionCatalog
   fun proposal(folder: UUID, account: MissionAccount, catalog: MissionCatalog, target: String): MissionMappingProposal?
@@ -24,21 +31,44 @@ interface MappingMissionAccess {
 val M2_SYNTHETIC_TENANT: UUID = UUID.fromString("036a0000-0000-4000-8000-000000000001")
 val M2_SYNTHETIC_FOLDER: UUID = UUID.fromString("00480000-0000-4000-8000-000000000004")
 
+val M4_SYNTHETIC_FOLDER: UUID = UUID.fromString("00520000-0000-4000-8000-000000000004")
+val M4_SYNTHETIC_ACCOUNTS = mapOf(
+  "1000" to "Banque CHF", "1100" to "Clients", "2000" to "Fournisseurs",
+  "3000" to "Ventes", "1098" to "Compensation non ventilée", "1099" to "Divers sans justificatif"
+)
+const val M4_SOURCE_FILE = "m4-synthetic-accounts.csv"
+
 @Service
 class LocalMappingMissionAccess(
   private val folders: ClosingFolderAccess, private val imports: BalanceImportAccess,
-  private val mappings: ManualMappingAccess, private val targets: ManualMappingTargetCatalog
+  private val mappings: ManualMappingAccess, private val targets: ManualMappingTargetCatalog,
+  private val manual: ManualMappingService
 ) : MappingMissionAccess {
   override fun freeAccount(tenant: UUID, folder: UUID, account: String): MissionAccount? {
-    if (tenant != M2_SYNTHETIC_TENANT || folder != M2_SYNTHETIC_FOLDER || account != "1000") return null
+    if (tenant != M2_SYNTHETIC_TENANT) return null
+    val (source, accounts) = when (folder) {
+      M2_SYNTHETIC_FOLDER -> "m2-local-bank-synthetic.csv" to mapOf("1000" to "Local Bank CHF")
+      M4_SYNTHETIC_FOLDER -> M4_SOURCE_FILE to M4_SYNTHETIC_ACCOUNTS
+      else -> return null
+    }
+    val label = accounts[account] ?: return null
     if (folders.getRequired(tenant, folder).status != ClosingFolderAccessStatus.DRAFT) return null
     val balance = imports.findLatestImportedBalance(tenant, folder) ?: return null
-    val line = balance.lines.singleOrNull() ?: return null
-    if (balance.version != 1 || balance.sourceFileName != "m2-local-bank-synthetic.csv" ||
-        line.accountCode != account || line.accountLabel != "Local Bank CHF") return null
+    if (balance.version != 1 || balance.sourceFileName != source || balance.lines.size != accounts.size ||
+        balance.lines.associate { it.accountCode to it.accountLabel } != accounts) return null
     val projection = mappings.getCurrentProjection(tenant, folder)
     if (projection.latestImportVersion != balance.version || projection.mappings.any { it.accountCode == account }) return null
-    return MissionAccount(account, line.accountLabel, balance.version)
+    return MissionAccount(account, label, balance.version)
+  }
+
+  /** Called only inside the decision transaction, after admission under the folder lock. */
+  override fun applyToFreeAccount(access: TenantAccessContext, folder: UUID, account: String, target: String): AppliedMissionMapping {
+    check(folder == M4_SYNTHETIC_FOLDER && access.tenantId == M2_SYNTHETIC_TENANT && account in M4_SYNTHETIC_ACCOUNTS)
+    val written = manual.upsert(access, folder, ManualMappingUpsertCommand(account, target))
+    check(written.outcome == ManualMappingUpsertOutcome.CREATED)
+    val saved = mappings.getCurrentProjection(access.tenantId, folder).mappings.single { it.accountCode == account }
+    check(saved.targetCode == target)
+    return AppliedMissionMapping(requireNotNull(saved.id), saved.targetCode)
   }
 
   override fun catalog(): MissionCatalog = currentMissionCatalog(targets)

@@ -25,18 +25,21 @@ import { deriveMappingSuggestionV2UserMessage, loadMappingSuggestionsV2ShellStat
 import type { ActiveTenant } from "../lib/api/me";
 import { isAgentMissionEnabled, isMappingLocalInferenceEnabled, isMappingSuggestionsV2LocalSimulationEnabled } from "../lib/local-feature-flags";
 import { captureSessionGuard } from "../lib/api/http";
-import { listMissions, startMission, decideMission, missionOpen, type MissionAction, type MissionView } from "../lib/api/agent-missions";
+import { assignmentAccounts, assignmentFolder, listMissions, startMission, decideMission, missionOpen, type MissionAction, type MissionView } from "../lib/api/agent-missions";
 
 export type AiMappingSuggestionReviewTarget = {
   code: string;
   label: string;
   selectable: boolean;
+  deprecated?: boolean;
 };
 
 const AssistanceAccount = createContext<string|null>(null);
 
 type AiMappingSuggestionsPanelProps = {
   accountCode?: string|null;
+  missionWritable?: boolean;
+  onReadMissionMapping?: () => Promise<ManualMappingRefreshWarnings>;
   activeTenant: ActiveTenant;
   closingFolderId: string;
   selectableTargets?: AiMappingSuggestionReviewTarget[];
@@ -144,8 +147,13 @@ export function AiMappingSuggestionsPanel(props: AiMappingSuggestionsPanelProps)
 }
 
 function AssistanceSource(props: AiMappingSuggestionsPanelProps) {
-  if (isAgentMissionEnabled() && props.closingFolderId === "00480000-0000-4000-8000-000000000004") {
-    return <AgentMissionPanel key={props.activeTenant.tenantId + props.closingFolderId} {...props} />;
+  const historicalFolder = props.closingFolderId === "00480000-0000-4000-8000-000000000004";
+  if (isAgentMissionEnabled() && (historicalFolder || props.closingFolderId === assignmentFolder)) {
+    const account = props.accountCode ?? (historicalFolder ? "1000" : null);
+    if (!account || !(historicalFolder ? account === "1000" : assignmentAccounts.some(code => code === account))) {
+      return <p>Choisissez un compte du dossier de démonstration pour consulter son assistance.</p>;
+    }
+    return <AgentMissionPanel key={props.activeTenant.tenantId + props.closingFolderId + account} {...props} account={account} />;
   }
   if (isMappingLocalInferenceEnabled() && props.closingFolderId === "00480000-0000-4000-8000-000000000004") {
     return <LocalInferencePanel key={`${props.activeTenant.tenantId}/${props.closingFolderId}/${props.suggestionsRefreshRequestId ?? 0}`} {...props} />;
@@ -159,11 +167,14 @@ function AssistanceSource(props: AiMappingSuggestionsPanelProps) {
 
 const missionLabels = {
   RUNNING: "Mission en cours", WAITING: "En attente de votre décision", AGREED: "Accord enregistré sans affectation",
-  REJECTED: "Proposition rejetée", CANCELLED: "Mission annulée", EXPIRED: "Délai de mission dépassé",
+  APPLIED: "Affectation enregistrée à la décision", REJECTED: "Proposition rejetée", CANCELLED: "Mission annulée", EXPIRED: "Délai de mission dépassé",
   INTERRUPTED: "Étape interrompue", UNKNOWN_RESULT: "Inférence interrompue — résultat inconnu",
   UNAVAILABLE: "Suggestion indisponible", STALE: "Contexte modifié depuis la proposition", ABSTAINED: "Aucune proposition"
 };
 const eventLabels: Record<string, string> = {
+  ACCEPT: "Cible proposée appliquée", CORRECT: "Cible corrigée appliquée", REJECT: "Proposition rejetée",
+  ABSTAINED_AMBIGUOUS_TARGET: "Abstention · plusieurs rubriques possibles",
+  ABSTAINED_INSUFFICIENT_EVIDENCE: "Abstention · preuves insuffisantes",
   STARTED: "Lancement", READ_FREE_ACCOUNT_V1: "Lecture de la ligne libre · v1",
   READ_TARGET_CATALOG_V1: "Lecture des rubriques admissibles · v1", SIMULATOR_RESERVED: "Autorisation du simulateur réservée",
   AWAITING_DECISION: "Proposition enregistrée", AGREED: "Accord sans affectation", REJECTED: "Rejet",
@@ -182,7 +193,12 @@ function missionEventLabel(action: string) {
   }
   return eventLabels[action] ?? action;
 }
-function AgentMissionPanel({ activeTenant, closingFolderId }: AiMappingSuggestionsPanelProps) {
+function AgentMissionPanel({ activeTenant, closingFolderId, account, selectableTargets = [], missionWritable = true,
+  onReadMissionMapping }: AiMappingSuggestionsPanelProps & { account: string }) {
+  const assignment = closingFolderId === assignmentFolder;
+  const [corrections, setCorrections] = useState<Record<string, string>>({});
+  const verifyMapping = useRef(onReadMissionMapping);
+  verifyMapping.current = onReadMissionMapping;
   const [views, setViews] = useState<MissionView[]>([]);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState("");
@@ -191,8 +207,11 @@ function AgentMissionPanel({ activeTenant, closingFolderId }: AiMappingSuggestio
   const [deciding, setDeciding] = useState(false);
   const mounted = useRef(false);
   const startLock = useRef(false);
-  const pendingMission=folderOperations(activeTenant,closingFolderId).mission;
+  const pendingMission=folderOperations(activeTenant,closingFolderId + "/" + account).mission;
+  const confirmed = useRef(new Set<string>());
+  const submitted = useRef<{ id: string; revision: number } | null>(null);
   const reconciling=useRef(false);
+  const readAfterCommand = useRef<() => Promise<void>>();
   const decisionLock = useRef(false);
   useEffect(() => {
     mounted.current = true;
@@ -202,58 +221,82 @@ function AgentMissionPanel({ activeTenant, closingFolderId }: AiMappingSuggestio
     let cancelled = false;
     let timer: number;
     const current = captureSessionGuard();
-    async function refresh() {
+    let sequence = 0;
+    async function refresh(afterCommand = false) {
+      const request = ++sequence;
+      const outdated = () => request !== sequence || !current();
       try {
-        const data = await listMissions(activeTenant, closingFolderId);
-        if (cancelled || !current()) return;
+        const data = await listMissions(activeTenant, closingFolderId, account);
+        if (outdated() || (cancelled && !afterCommand)) return;
+        if (!afterCommand && !reconciling.current && (startLock.current || decisionLock.current)) return;
         if(pendingMission.current && data.some(v=>v.mission.id===pendingMission.current))pendingMission.current=null;
+        const applied = data.filter(v => v.mission.status === "APPLIED" && !confirmed.current.has(v.mission.id));
+        if (assignment && applied.length > 0 && verifyMapping.current) {
+          const warnings = await verifyMapping.current();
+          if (Object.values(warnings).some(Boolean)) throw new Error("mapping_read");
+          if (outdated()) return;
+          applied.forEach(v => confirmed.current.add(v.mission.id));
+        }
+        if (cancelled) return;
         setViews(data);
         if(reconciling.current){
           reconciling.current=false;startLock.current=false;decisionLock.current=false;setStarting(false);setDeciding(false);
-          setError("");
         }
+        const attempt = submitted.current;
+        const unresolved = attempt && data.some(v => v.mission.id === attempt.id && v.mission.revision === attempt.revision);
+        if (unresolved) setError("La décision n’est pas confirmée. Relisez la proposition avant tout nouvel envoi.");
+        else { submitted.current = null; setError(""); }
         setReady(true);
         if (startLock.current || data.some(missionOpen)) timer = window.setTimeout(() => void refresh(), 1000);
       } catch {
-        if (!cancelled && current()) {
+        if (!cancelled && !outdated()) {
           setReady(false);
           setViews([]);
           setError("Suivi indisponible. Actualisez le suivi pour relire la mission.");
         }
       }
     }
+    readAfterCommand.current = () => {
+      window.clearTimeout(timer);
+      return refresh(true);
+    };
     void refresh();
     return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [activeTenant, closingFolderId, pendingMission, reload]);
+  }, [activeTenant, closingFolderId, account, assignment, pendingMission, reload]);
 
-  async function act(v?: MissionView, action?: MissionAction) {
+  async function act(v?: MissionView, action?: MissionAction, targetCode?: string) {
     const lock = v ? decisionLock : startLock;
     if (lock.current) return;
+    const reread = readAfterCommand.current;
+    if (!reread) return;
     lock.current = true;
     const current = captureSessionGuard();
     const busy = v ? setDeciding : setStarting;
     busy(true);
     setError("");
     try {
-      if (v && action) await decideMission(activeTenant, closingFolderId, v, action);
-      else {
+      if (v && action) {
+        submitted.current = { id: v.mission.id, revision: v.mission.revision };
+        await decideMission(activeTenant, closingFolderId, account, v, action, targetCode);
+      } else {
         const missionId=pendingMission.current??crypto.randomUUID();pendingMission.current=missionId;
-        await startMission(activeTenant, closingFolderId,missionId);
+        await startMission(activeTenant, closingFolderId, account, missionId);
       }
     } catch {
       if (mounted.current && current()) setError("La demande n’a pas été confirmée. Vérifiez le dernier état de la mission.");
     } finally {
-      if (mounted.current && current()) {
-        reconciling.current=true;setReady(false);
-        setReload(n => n + 1);
+      if (current() && (mounted.current || (assignment && (action === "ACCEPT" || action === "CORRECT")))) {
+        reconciling.current = true;
+        if (mounted.current) setReady(false);
+        // The dossier still needs the committed decision if its account sheet was closed during POST.
+        await reread();
       }
     }
   }
-  const account = useContext(AssistanceAccount);
-  if (account && account !== "1000") return <p>La mission locale disponible porte sur le compte 1000.</p>;
-  return <section className="grid gap-3 rounded-lg border p-4" aria-label="Mission pour le compte 1000">
-    <h4 className="text-lg font-semibold">Préparer une proposition pour le compte 1000</h4>
-    <Button type="button" disabled={!ready || starting || deciding || views.some(missionOpen)} onClick={() => void act()}>Lancer la mission</Button>
+  const blocked = !missionWritable || !ready || starting || deciding;
+  return <section className="grid gap-3 rounded-lg border p-4" aria-label={`Mission pour le compte ${account}`}>
+    <h4 className="text-lg font-semibold">Préparer une proposition pour le compte {account}</h4>
+    <Button type="button" disabled={blocked || views.some(missionOpen)} onClick={() => void act()}>Lancer la mission</Button>
     {error && <div role="status">{error} <Button type="button" onClick={() => { setError(""); setReload(n => n + 1); }}>Actualiser le suivi</Button></div>}
     {views.map(v => {
       const m = v.mission;
@@ -266,16 +309,31 @@ function AgentMissionPanel({ activeTenant, closingFolderId }: AiMappingSuggestio
           accountLabel: p.accountLabel, targetCode: p.targetCode, suggestionFingerprint: p.fingerprint, evidenceCodes: p.evidence,
           explanationCode: "TARGET_SUPPORTED_BY_CANDIDATE_EVIDENCE", requiresHumanReview: true
         }} selectableTargetByCode={new Map([[p.targetCode, { code: p.targetCode, label: p.targetLabel, selectable: true }]])} />}
+        {m.receipt && <p>Décision enregistrée · {missionEventLabel(m.receipt.action)} · proposition {m.receipt.proposedTarget}
+          {m.receipt.appliedTarget && <> · rubrique appliquée {m.receipt.appliedTarget}</>}</p>}
+        {m.status === "ABSTAINED" && <p>{missionEventLabel(v.history[v.history.length - 1].action)}</p>}
         {m.status === "WAITING" && <div className="flex flex-wrap gap-2">
-          <Button type="button" disabled={!ready || deciding || starting} onClick={() => void act(v, "AGREE")}>Enregistrer mon accord sans affecter le compte</Button>
-          <Button type="button" variant="outline" disabled={!ready || deciding || starting} onClick={() => void act(v, "REJECT")}>Rejeter la proposition</Button>
+          {m.decisionMode === "ASSIGNMENT" ? <>
+            <Button type="button" disabled={blocked} onClick={() => void act(v, "ACCEPT")}>Appliquer la proposition</Button>
+            <label>Rubrique corrigée
+              <select disabled={blocked} value={corrections[m.id] ?? ""} onChange={e => setCorrections({ ...corrections, [m.id]: e.target.value })}>
+                <option value="">Choisir une autre rubrique</option>
+                {selectableTargets.filter(t => t.selectable && !t.deprecated && t.code !== p?.targetCode)
+                  .map(t => <option key={t.code} value={t.code}>{t.label} · {t.code}</option>)}
+              </select>
+            </label>
+            <Button type="button" disabled={blocked || !corrections[m.id]} onClick={() => void act(v, "CORRECT", corrections[m.id])}>Corriger et appliquer</Button>
+          </> : <Button type="button" disabled={blocked} onClick={() => void act(v, "AGREE")}>Enregistrer mon accord sans affecter le compte</Button>}
+          <Button type="button" variant="outline" disabled={blocked} onClick={() => void act(v, "REJECT")}>Rejeter la proposition</Button>
         </div>}
-        {missionOpen(v) && <Button type="button" variant="outline" disabled={!ready || deciding || starting} onClick={() => void act(v, "CANCEL")}>Annuler la mission</Button>}
+        {missionOpen(v) && <Button type="button" variant="outline" disabled={blocked} onClick={() => void act(v, "CANCEL")}>Annuler la mission</Button>}
         <details><summary>Suivre la mission</summary>
           <p className="break-all">Mission {m.id} · {activeTenant.tenantName} · compte {m.scope.accountCode}</p>
           <p>{m.reads}/{m.maxReads} lectures · {m.attempts}/{m.maxAttempts} tentative réservée (simulateur local) · 0 USD externe</p>
           <p>Échéance de démonstration : {new Date(m.deadline).toLocaleString("fr-CH")}</p>
           {p && <p className="break-all">Proposition {p.id} · version {p.version}</p>}
+          {m.receipt && <p className="break-all">Décision sur la révision {m.receipt.baseRevision}
+            {m.receipt.mappingId && <> · Référence de l’affectation enregistrée {m.receipt.mappingId}</>}</p>}
           <ol>{v.history.map(e => <li key={e.revision} className="break-words">
             <time dateTime={e.at}>{new Date(e.at).toLocaleString("fr-CH")}</time> · {missionEventLabel(e.action)}
             {" · "}{e.actorId ? `Comptable ${e.actorId}` : "Ritomer"}

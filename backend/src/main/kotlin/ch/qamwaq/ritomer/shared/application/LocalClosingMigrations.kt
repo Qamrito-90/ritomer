@@ -27,5 +27,6 @@ object LocalClosingMigrations {
     }
   }
 
-  val combinedLocations = journalLocations { true } + ("classpath:db/m3-local" to listOf(12))
+  val combinedLocations = journalLocations { true } + ("classpath:db/m3-local" to listOf(12)) +
+    ("classpath:db/m4-local" to listOf(28))
 }

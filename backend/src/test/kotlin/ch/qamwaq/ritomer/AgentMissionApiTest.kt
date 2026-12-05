@@ -30,7 +30,7 @@ class AgentMissionApiTest : LocalInferenceApiFixture() {
   class LocalBeans {
     @Bean fun missionTestService(identity: TenantAccessResolver, folders: ClosingFolderAccess,
       mapping: MappingMissionAccess, sdk: MissionSimulationAccess) = AgentMissionService(MemoryMissions(), identity, folders,
-      AgentMissionTools(mapping), sdk, Clock.systemUTC(), Duration.ofMinutes(2))
+      mapping, sdk, Clock.systemUTC(), Duration.ofMinutes(2), assignmentsEnabled = true)
   }
   companion object {
     val simulator = LocalMappingSimulator()
@@ -43,6 +43,51 @@ class AgentMissionApiTest : LocalInferenceApiFixture() {
     }
     @JvmStatic @AfterAll fun stop() = simulator.close()
   }
+  @Test fun `M4 decision applies the durable version and preserves it after manual removal`() {
+    val data = DemoSeedLocalDataset.m4Folder
+    val now = java.time.OffsetDateTime.now(java.time.ZoneOffset.UTC)
+    val actor = DemoSeedLocalDataset.userId
+    context.getBean(ClosingFolderTestStore::class.java).save(ch.qamwaq.ritomer.closing.domain.ClosingFolder(
+      data.closingFolderId, tenant, data.closingFolderName, data.periodStartOn, data.periodEndOn, data.closingFolderExternalRef,
+      ch.qamwaq.ritomer.closing.domain.ClosingFolderStatus.DRAFT, null, null, now, now))
+    context.getBean(BalanceImportTestStore::class.java).save(ch.qamwaq.ritomer.imports.domain.BalanceImportSnapshot(
+      ch.qamwaq.ritomer.imports.domain.BalanceImport(data.balanceImportId,tenant,data.closingFolderId,1,data.sourceFileName,now,
+        actor,data.balanceLines.size,data.totalDebit,data.totalCredit), data.balanceLines.map {
+        ch.qamwaq.ritomer.imports.domain.BalanceImportLine(it.lineNo,it.accountCode,it.accountLabel,it.debit,it.credit)
+      }))
+    val (session, csrf) = login()
+    val base = "/api/closing-folders/${data.closingFolderId}"
+    val route = "$base/accounts/1100/missions"
+    fun send(path: String, body: Any) = mvc.perform(local(post(path)).session(session).header("X-CSRF-TOKEN", csrf)
+      .header("X-Tenant-Id", tenant).contentType("application/json").content(mapper.writeValueAsBytes(body))).andReturn().response
+    val catalog = context.getBean(MappingMissionAccess::class.java).catalog()
+    val probe = context.getBean(MissionSimulationAccess::class.java) as ch.qamwaq.ritomer.ai.infrastructure.openai.OpenAiMappingSuggestionAdapter
+    armSimulatedTrial(state)
+    probe.infer(ch.qamwaq.ritomer.ai.access.MappingInferenceInput("1100", "Clients", catalog.candidates))
+    armSimulatedTrial(state, missionHash = simulator.wireHashes.last())
+    val id = UUID.randomUUID()
+    val started = send(route, mapOf("missionId" to id))
+    assertThat(started.status).isEqualTo(200)
+    val v = mapper.readTree(started.contentAsString)["mission"]
+    val p = v["proposal"]
+    val command = mapOf("action" to "CORRECT", "targetCode" to "BS.ASSET.TRADE_RECEIVABLES", "revision" to v["revision"].asInt(),
+      "proposalId" to p["id"].asText(), "proposalVersion" to 1)
+    val endpoint = "$route/$id/decisions"
+    val saved = send(endpoint, command)
+    assertThat(saved.status).isEqualTo(200)
+    val receipt = mapper.readTree(saved.contentAsString).at("/mission/receipt")
+    assertThat(receipt["action"].asText()).isEqualTo("CORRECT")
+    val row = mappings.mappings(tenant,data.closingFolderId).single()
+    assertThat(receipt["mappingId"].asText()).isEqualTo(row.id.toString())
+    assertThat(row.targetCode).isEqualTo("BS.ASSET.TRADE_RECEIVABLES")
+    val removal = mvc.perform(local(delete("$base/mappings/manual").param("accountCode","1100")).session(session)
+      .header("X-CSRF-TOKEN",csrf).header("X-Tenant-Id",tenant)).andReturn().response
+    assertThat(removal.status).isEqualTo(204)
+    assertThat(mapper.readTree(send(endpoint,command).contentAsString).at("/mission/receipt")).isEqualTo(receipt)
+    assertThat(send(endpoint,command + ("targetCode" to "BS.ASSET.OTHER_RECEIVABLES")).status).isEqualTo(409)
+    assertThat(mappings.mappings(tenant,data.closingFolderId)).isEmpty()
+  }
+
   @Test fun `authenticated mission uses one exact simulator grant and agreement leaves manual mapping free`() {
     val path = "/api/closing-folders/$folder/accounts/1000/missions"
     val (session, csrf) = login()

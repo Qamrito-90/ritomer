@@ -14,9 +14,9 @@ history: [{ revision: 1, at, action: "STARTED", actorId }] };
 afterEach(() => vi.unstubAllGlobals());
 it("reads become tenant-scoped GETs and commands pin the run and revision", async () => {
   const transport = vi.fn<Fetcher>(async (_url, options) => Response.json(options?.method === "GET" ? [result] : result));
-  const [v] = await listMissions(tenant, folder, transport);
-  await startMission(tenant, folder, id, transport);
-  await decideMission(tenant, folder, v, "CANCEL", transport);
+  const [v] = await listMissions(tenant, folder, "1000", transport);
+  await startMission(tenant, folder, "1000", id, transport);
+  await decideMission(tenant, folder, "1000", v, "CANCEL", undefined, transport);
   expect(transport.mock.calls.map(([, init]) => init?.method)).toEqual(["GET", "POST", "POST"]);
   expect(transport.mock.calls[0][1]?.credentials).toBe("same-origin");
   expect(new Headers(transport.mock.calls[0][1]?.headers).get("X-Tenant-Id")).toBe(tenant.tenantId);
@@ -25,8 +25,8 @@ it("reads become tenant-scoped GETs and commands pin the run and revision", asyn
 });
 it("discards foreign folder, tenant, mission and incomplete history even after an HTTP success", async () => {
   const foreign = "99999999-9999-4999-8999-999999999999";
-  await expect(listMissions(tenant, foreign, async () => Response.json([result]))).rejects.toThrow();
-  await expect(listMissions({ ...tenant, tenantId: foreign }, folder, async () => Response.json([result]))).rejects.toThrow();
-  await expect(startMission(tenant, folder, foreign, async () => Response.json(result))).rejects.toThrow();
-  await expect(listMissions(tenant, folder, async () => Response.json([{ ...result, history: [] }]))).rejects.toThrow();
+  await expect(listMissions(tenant, foreign, "1000", async () => Response.json([result]))).rejects.toThrow();
+  await expect(listMissions({ ...tenant, tenantId: foreign }, folder, "1000", async () => Response.json([result]))).rejects.toThrow();
+  await expect(startMission(tenant, folder, "1000", foreign, async () => Response.json(result))).rejects.toThrow();
+  await expect(listMissions(tenant, folder, "1000", async () => Response.json([{ ...result, history: [] }]))).rejects.toThrow();
 });

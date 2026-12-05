@@ -254,6 +254,8 @@ Contient :
 
 Sur la carte locale M3, « Suivre la mission » ouvre les étapes, la consommation, l’échéance de démonstration, la proposition versionnée et l’auteur de la décision. L’action « Enregistrer mon accord sans affecter le compte » clôt la revue. Au rechargement, le suivi relit le serveur. Une issue inconnue reste visible et le tableau conserve le classement manuel.
 
+En mode d’affectation sur le dossier M4, l’assistance suit le compte sélectionné. La carte expose les preuves et la version avant les trois décisions humaines. Le reçu conserve l’action exacte et les rubriques concernées. L’affectation actuelle provient du mapping manuel relu. Une réponse de décision manquante déclenche une relecture et un retour explicite si la décision demeure incertaine. [Spec 052](../../specs/active/052-m4-mapping-assistant.md)
+
 #### Evidence Block
 Contient :
 - source

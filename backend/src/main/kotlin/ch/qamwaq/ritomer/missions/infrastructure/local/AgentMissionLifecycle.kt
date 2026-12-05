@@ -103,17 +103,22 @@ class AgentMissionLocalConfiguration(private val env: Environment) {
         }
       }
     }
-    val versions = (1..(if (combined) 27 else 12)).map(Int::toString)
-    fun verifyHistory() {
+    val versions = (1..(if (combined) 28 else 12)).map(Int::toString)
+    fun verifyHistory(expected: List<String> = versions) {
       val applied = flyway.info().applied()
-      check(applied.map { it.version?.version } == versions &&
+      check(applied.map { it.version?.version } == expected &&
         applied.all { it.type.name() == "SQL" && it.state == org.flywaydb.core.api.MigrationState.SUCCESS } &&
         applied.single { it.version.version == "12" }.script == "V12__agent_missions.sql") { "Incomplete local mission history." }
     }
     if (combined) {
       val info = flyway.info()
       check(info.all().map { it.version?.version } == versions) { "Unexpected combined migration plan." }
-      if (info.applied().isNotEmpty()) verifyHistory()
+      val applied = info.applied()
+      if (applied.isNotEmpty()) {
+        val previous = applied.size == 27
+        verifyHistory(if (previous) versions.dropLast(1) else versions)
+        // validateOnMigrate verifies the applied checksums before allowing the single pending V28.
+      }
     }
     flyway.migrate()
     verifyHistory()
@@ -122,11 +127,11 @@ class AgentMissionLocalConfiguration(private val env: Environment) {
   @Bean @DependsOnDatabaseInitialization
   fun missionRepository(source: DataSource, manager: DataSourceTransactionManager, mapper: ObjectMapper, audit: AuditTrail): AgentMissionRepository {
     require(manager.dataSource === source)
-    return JdbcAgentMissionRepository(source, TransactionTemplate(manager), mapper, audit)
+    return JdbcAgentMissionRepository(source, TransactionTemplate(manager), mapper, audit, combined)
   }
   @Bean fun missionService(store: AgentMissionRepository, identity: TenantAccessResolver, folders: ClosingFolderAccess,
-    mapping: MappingMissionAccess, sdk: MissionSimulationAccess) = AgentMissionService(store, identity, folders, AgentMissionTools(mapping), sdk,
-    Clock.systemUTC(), Duration.parse(env.getRequiredProperty("ritomer.missions.demo-duration")))
+    mapping: MappingMissionAccess, sdk: MissionSimulationAccess) = AgentMissionService(store, identity, folders, mapping, sdk,
+    Clock.systemUTC(), Duration.parse(env.getRequiredProperty("ritomer.missions.demo-duration")), combined)
   @Bean fun missionLifecycle(service: AgentMissionService) = AgentMissionLifecycle(service)
 
   companion object {
