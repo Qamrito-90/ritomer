@@ -13,19 +13,22 @@ M0_STATUS=DONE_CANONICAL_ROADMAP_REBASELINE
 M1_STATUS=DONE
 M2_STATUS=DONE_SYNTHETIC_SCOPE
 M3_STATUS=DONE_SYNTHETIC_SCOPE
-NEXT_MILESTONE=M4_MAPPING_ASSISTANT_AGENT
+M4_STATUS=DONE_SYNTHETIC_SCOPE
+NEXT_MILESTONE=M5_INTERNAL_ALPHA_HARDENING
+M5_STATUS=NOT_STARTED
 CRITICAL_PATH=M0_TO_M5
 FIRST_AI_NATIVE_VERTICAL_SLICE=MAPPING_ASSISTANT_AGENT
 
-ACTIVE_SPEC=052-m4-mapping-assistant
-ACTIVE_SPEC_ID=052
-ACTIVE_SPEC_COUNT=1
+ACTIVE_SPEC=AUCUNE
+ACTIVE_SPEC_ID=AUCUN
+ACTIVE_SPEC_COUNT=0
 SPEC_046=DONE
 SPEC_047=DONE
 SPEC_048=DONE_LOCAL_SIMULATOR
 SPEC_049=DONE
 SPEC_050=DONE
 SPEC_051=DONE
+SPEC_052=DONE
 M1_1A_SCOPE=BACKEND_AUTH_TENANT_FOUNDATION_WITH_CORRECTIVE_M8
 M1_1A_IMPLEMENTED=YES
 M1_1_FINAL_OUTCOME_DELIVERED=YES
@@ -40,7 +43,7 @@ M1_1D_DELIVERED=YES
 
 M0 a synchronisé les documents vivants et borné le checker 042 à ses responsabilités historiques. 046 a livré la fondation locale M1.1. La spécification [047](../../specs/done/047-shared-oidc-session-v1.md) est terminée. La PR #130 a livré le socle OIDC/JDBC et la [PR #131](https://github.com/Qamrito-90/ritomer/pull/131) a intégré le complément qualifié par B39 en non-production, après vérification du repos et de l’arrêt. M1 est terminé dans la portée définie ci-dessous.
 
-M2 et M3 sont terminés dans le périmètre du dossier synthétique qualifié. La [spec 050](../../specs/done/050-m3-agent-missions-v1.md) est archivée. La PR 140 a livré les 96 décisions UX de l’espace de closing, qualifiées localement avec M3 simulé. La validation professionnelle en fiduciaire reste ouverte. La campagne 03 a qualifié M4-P2 sur six comptes synthétiques avec le simulateur local. La [spec 052](../../specs/active/052-m4-mapping-assistant.md) reste active en attente de livraison. [Bilan de la spec 051](../../specs/done/051-closing-workspace.md#bilan-de-clôture)
+M2 et M3 sont terminés dans le périmètre du dossier synthétique qualifié. La [spec 050](../../specs/done/050-m3-agent-missions-v1.md) est archivée. La PR 140 a livré les 96 décisions UX de l’espace de closing, qualifiées localement avec M3 simulé. La validation professionnelle en fiduciaire reste ouverte. [Bilan de la spec 051](../../specs/done/051-closing-workspace.md#bilan-de-clôture)
 
 Les états de review, delivery, merge, décision owner et autorisation vivent uniquement dans les Evidence Packs, la pull request et les records spécialisés.
 
@@ -75,6 +78,12 @@ La PR 136 a livré 049 sur `main` au squash `07a5937a4021fa8514606262d81c1523069
 - **Interruption et reprise.** Pour chacune des trois coupures du raccord M2, le premier redémarrage a inscrit la cause et le second a retrouvé le même historique. Aucun envoi supplémentaire au simulateur. Avant consommation, la mission est interrompue. Après consommation, avec ou sans reçu, le résultat reste inconnu si la proposition n’a pas été enregistrée. [États de reprise](../../contracts/db/agent-missions-v1.md)
 
 La [PR #138](https://github.com/Qamrito-90/ritomer/pull/138) a livré 050 sur `main` au squash `9222f5aaa9794f934bcfe6bc6ee06517d9b4f5b1`. Les deux CI post-fusion ont réussi sur ce SHA. Les sept cas et les six redémarrages ont été qualifiés localement sur PostgreSQL et dans le navigateur avec le simulateur M2, pour 0 USD fournisseur. [CI backend](https://github.com/Qamrito-90/ritomer/actions/runs/47090994951) · [CI frontend](https://github.com/Qamrito-90/ritomer/actions/runs/47090995165)
+
+## Bilan de M4
+
+La [PR 142](https://github.com/Qamrito-90/ritomer/pull/142) a livré le parcours de décision sur la fiche du compte. La campagne 03 a qualifié la proposition sourcée ou l’abstention, la décision humaine, l’affectation déterministe, la relecture et l’audit sur le dossier synthétique. La spec archivée rattache chaque critère aux contrôles navigateur et SQL, y compris les conflits, les droits et le parcours manuel. [Critères, preuves et limites de 052](../../specs/done/052-m4-mapping-assistant.md#bilan-de-m4-p2)
+
+La qualité des réponses d’un modèle réel sur le corpus et la validation professionnelle restent à établir. M5 demeure le prochain jalon de la roadmap. Son démarrage requiert une décision distincte.
 
 ## Outcome M1.1 local accompli — fondation de session
 

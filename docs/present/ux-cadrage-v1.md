@@ -15,7 +15,7 @@ Il ne remplace ni la vision UX, ni le playbook UX, ni la source de verite UI. Il
 
 ## Ce qui est vrai maintenant
 
-La fiche du compte du dossier synthétique M4 présente la proposition durable et permet d’appliquer, de corriger ou de rejeter. Elle distingue le reçu historique de l’affectation actuelle. [Spec 052](../../specs/active/052-m4-mapping-assistant.md)
+La fiche du compte du dossier synthétique M4 présente la proposition durable et permet d’appliquer, de corriger ou de rejeter. Elle distingue le reçu historique de l’affectation actuelle. [Spec 052](../../specs/done/052-m4-mapping-assistant.md)
 
 - La V1 reste orientee workbench de closing, pas SaaS generique.
 - Le flux reel deja fige dans le repo est : `closing -> import -> mapping manuel + mapping assiste no-provider -> controls -> financial-summary -> financial-statements-structured -> workpapers -> document-storage-and-evidence-files -> exports-audit-ready -> minimal-annex`.
@@ -27,7 +27,7 @@ La fiche du compte du dossier synthétique M4 présente la proposition durable e
 - B seul ne modifiait aucune surface frontend. C apporte connexion, expiration/refus, reconnexion explicite et deconnexion, sans polling ni reconnexion automatique. La C2 finale D prouve le parcours local avec Vite, deux jars isolees et trois roles, cookie Secure sur loopback, expiration, reconnexion, logout, focus/multi-tab, clavier et viewport etroit. Cette couverture bornee ne vaut pas certification generale d'accessibilite. D corrige aussi le drainage borne du corps bootstrap 401 dans le coordinateur, sans nouvel ecran.
 - Ce cadrage ne constitue aucune autorisation. Les etats de review, delivery, merge, decision owner et autorisation vivent uniquement dans les Evidence Packs, la pull request et les records specialises.
 - La V1 reste bornee : les surfaces frontend 029 exposent des capacites existantes, mais ne transforment ni les previews financieres, ni l'audit-ready export pack, ni la minimal annex preview en livrables statutaires finaux.
-- La V1 reste progressive, desktop-first, AI-ready, non AI-led et pas encore AI-native dans le runtime ; les surfaces 029 ameliorent le pilotage humain et `030` ajoute une assistance de mapping no-provider sans rendre l'IA autonome ni centrale dans l'experience courante.
+- La V1 reste progressive et desktop-first. Les surfaces 029 et l’assistance de mapping 030 restent disponibles. Dans le parcours M4 livré, le comptable conserve la décision sur chaque proposition.
 - La source de verite UI codable reste `docs/ui/ui-foundations-v1.md`.
 - Le produit doit rester clair sous pression : contexte tenant, dossier, statut, blockers, next action et preuves doivent etre explicites.
 - Les lectures sur `ARCHIVED` restent autorisees sur les surfaces closes qui le prevoient ; les writes restent bloques quand le workflow le demande.

@@ -33,7 +33,7 @@ Le `pack final` actuel reste un export audit-ready non statutaire soumis à revu
 | `DOCUMENTED_NOT_IMPLEMENTED` | Cible de production Cloud Run/Cloud SQL, passerelle et suivi des coûts IA généralisés, MCP client/serveur et préparation design-partner. | La documentation ne vaut ni runtime, ni autorisation, ni preuve d'exploitation. |
 | `NOT_STARTED` | Site public, bêta externe, support et production opérable. | Aucun de ces sujets n'est livré ou engagé par M0. |
 
-M3 est terminé sur le dossier synthétique de M2. Les specs [050](../../specs/done/050-m3-agent-missions-v1.md) et [051](../../specs/done/051-closing-workspace.md) sont archivées. La campagne 03 a qualifié le parcours M4-P2 de la proposition à la décision humaine et à l’affectation auditée sur le corpus synthétique local. La [spec 052](../../specs/active/052-m4-mapping-assistant.md) reste active en attente de livraison. La qualité d’un modèle réel reste à évaluer.
+M3 est terminé sur le dossier synthétique de M2. Les specs [050](../../specs/done/050-m3-agent-missions-v1.md) et [051](../../specs/done/051-closing-workspace.md) sont archivées. La PR 142 a livré M4-P2. La [spec 052 archivée](../../specs/done/052-m4-mapping-assistant.md#bilan-de-m4-p2) consigne les résultats et limites de la qualification synthétique.
 
 ## 3. Séquence canonique
 
@@ -100,6 +100,8 @@ Le chemin critique produit s'arrête à l'alpha interne stable M5. M6 reste hors
 - **Estimation relative :** 3–5 semaines ; maximum 2 specs bornées.
 
 ### M4 — Mapping Assistant Agent
+
+**Livré et qualifié sur le corpus synthétique.** Le comptable a exercé les trois décisions depuis la fiche du compte. La pertinence des réponses d’un modèle réel et la validation en fiduciaire restent ouvertes. M5 demeure à décider. [Bilan de M4](v1-plan.md#bilan-de-m4)
 
 - **Outcome :** le premier slice IA-native exécute le parcours mapping complet sans remplacer l'autorité humaine.
 - **Démo de sortie :** objectif → outils de lecture → proposition sourcée ou abstention → accept/correct/reject → mapping déterministe → vérification et audit liés au run.

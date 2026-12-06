@@ -63,7 +63,9 @@ Le mode local/test simplifie l'entrée seulement. La fondation M1.1 locale est l
 
 M3 est terminé dans le périmètre du dossier synthétique. Depuis la carte, le comptable peut enregistrer sa décision et relire l’historique de la mission. Son accord laisse le compte libre. La [spec 050](specs/done/050-m3-agent-missions-v1.md) est archivée. [Bilan de M3](docs/product/v1-plan.md#bilan-de-m3)
 
-La PR 140 a livré l’espace de closing. Les 96 décisions UX ont été vérifiées sur données synthétiques avec M3 simulé. La spec 051 et sa matrice sont archivées. Aucune spec n’est active. M4, le Mapping Assistant, est le prochain jalon à cadrer. [Bilan de clôture UX96](specs/done/051-closing-workspace.md#bilan-de-clôture)
+La PR 140 a livré l’espace de closing. Les 96 décisions UX ont été vérifiées sur données synthétiques avec M3 simulé. La spec 051 et sa matrice sont archivées. [Bilan de clôture UX96](specs/done/051-closing-workspace.md#bilan-de-clôture)
+
+La PR 142 a livré M4-P2 sur `main`. Depuis la fiche du compte, le comptable applique la proposition d’une mission, corrige sa cible ou rejette. Il retrouve ensuite sa décision et l’affectation courante. Le parcours a été qualifié sur six comptes synthétiques avec le simulateur local. La spec 052 est archivée, aucune spec n’est active et M5 reste à décider. [Bilan de 052](specs/done/052-m4-mapping-assistant.md#bilan-de-m4-p2)
 
 ### IA, agent et MCP
 
