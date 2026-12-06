@@ -1,12 +1,27 @@
 # 052 — Décider de l’affectation depuis la fiche du compte
 
-Spec active. Le 5 décembre 2026, le CPO a accepté la qualification locale de M4-P2 sur les critères de la campagne `m4-052-diagnostic-03`. La livraison reste en attente.
+Spec archivée. M4-P2 a été livré sur `main` le 5 décembre 2026. Le CPO a accepté la qualification locale de la campagne `m4-052-diagnostic-03` sur six comptes synthétiques. La clôture documentaire porte sur ce périmètre.
 
 ## Qualification locale
 
 Sur les six comptes synthétiques et le simulateur local, le comptable a appliqué, corrigé ou rejeté la proposition depuis la fiche. La recette Chromium, backend et PostgreSQL a vérifié les deux abstentions, le brouillon et les quatre vues après décision. Après redémarrage, modification puis suppression manuelles, le reçu de décision conserve son lien avec l’affectation initialement enregistrée. Les contrôles de rollback, de concurrence, de droits, d’isolation et d’archive ont réussi.
 
 Les 11 jalons navigateur ont réussi. Le superviseur a rapproché les 15 envois simulés par UUID et SHA-256. Le parcours manuel est resté utilisable en mode dégradé. Le diff exécuté avait pour SHA-256 `a057356b5837daba1df92f318659e78c11903bab263e2c2ecc67c724658a1489` sur la base `140e3c7714c7bc8a3983e8af60526564d5c165f0`. La qualité d’un modèle réel, la validation professionnelle en fiduciaire et la production restent hors de cette qualification. [Preuves et conditions de la campagne](../../runbooks/local-dev.md#m4--décision-depuis-la-fiche-du-compte)
+
+## Bilan de M4-P2
+
+La campagne 03 du 5 décembre 2026 a exercé le parcours complet dans un seul dossier de démonstration. Elle comprend neuf étapes Chromium et deux sous-étapes, 41 contrôles et 35 instantanés SQL sur 16 missions. Les numéros ci-dessous sont ceux des reçus de cette campagne. Le [scénario exécuté](../../frontend/e2e/m4/mapping-assistant.spec.ts) et le [runbook](../../runbooks/local-dev.md#m4--décision-depuis-la-fiche-du-compte) permettent de retrouver les assertions et les reçus.
+
+| Critère | Preuve observée | Limite |
+|---|---|---|
+| Objectif, outils de lecture, preuve ou abstention | La mission lit le compte libre et le catalogue. Les propositions portent une version et une preuve. Les contrôles 4 à 17 couvrent la décision sur proposition et les abstentions pour cible ambiguë ou preuves insuffisantes. Les 15 envois simulés ont été rapprochés des intentions par UUID et empreinte. | Le [corpus](../../evals/mapping/m4-synthetic-cases-v1.json) fixe quatre rubriques attendues et deux abstentions sur la taxonomie v2. Le simulateur fournit volontairement une autre cible pour le compte 1100 afin d’exercer la correction. La pertinence et les seuils de qualité d’un modèle réel restent à mesurer. |
+| Décision exacte, affectation et audit | Sept décisions terminales relient acteur, mission, proposition, reçu et audit. ACCEPT inscrit la cible proposée, CORRECT la cible choisie, REJECT laisse le compte libre. Les contrôles 4 à 17 suivent aussi le redémarrage, puis la modification et la suppression manuelles. Le reçu garde l’UUID et la cible d’origine. | Résultat établi sur les missions synthétiques observées. Les deux abstentions se terminent sans décision d’affectation. |
+| Proposition périmée, double envoi et perte de réponse | Les contrôles 18 à 29 couvrent la panne d’audit avec rollback, les décisions concurrentes, le rejeu et la prise de la ligne par le parcours manuel. Le navigateur relit après perte de réponse et reprend après une perte avant traitement. Le SQL permet de vérifier l’absence de double mutation. | Pannes injectées et ordonnancements du scénario local. |
+| Droits, isolation et archive | Contrôles 30 à 32 et 35 à 41. Lecteur et second comptable en lecture et décision, autre tenant et retrait d’accès en lecture, CSRF en écriture. Le scénario exerce aussi le réimport et l’archivage. | L’isolation est établie pour les opérations, acteurs et tenants testés. |
+| Continuité manuelle et fiche du compte | L’expiration et l’indisponibilité laissent le parcours manuel utilisable (contrôles 33 et 34). La mission dégradée compte zéro tentative. Après ACCEPT et CORRECT, la fiche actualise contrôles, synthèse financière, états et justifications. La saisie manuelle engagée avant ACCEPT est conservée. | Chromium local et simulateur M2. La validation professionnelle en fiduciaire reste ouverte. |
+| Compatibilité historique | Après migration, les deux missions historiques aboutissent à AGREED avec zéro écriture de mapping (contrôles 1 à 3). La fixture de service V12 vérifie le refus de M4 avant création. | La campagne 03 a exercé la configuration combinée. Le démarrage autonome V12 sur le port 15450 reste hors de cette invocation. |
+
+La [PR 142](https://github.com/Qamrito-90/ritomer/pull/142) a livré le lot sur `main` au [squash `d71fc237725c5a3b695760f4f95d324226536838`](https://github.com/Qamrito-90/ritomer/commit/d71fc237725c5a3b695760f4f95d324226536838). Son arbre est `8206f4df3c81963ca5171f564afc86f08e08baee`. Depuis la campagne, seuls sept documents du lot avaient changé. Le diff livré compte 34 chemins et 181 604 octets, SHA-256 `3acf7126c773217998c990743d195b2e3505c858f092bbf69ab39e00d699c9e2`. Les deux CI post-fusion ont réussi sur ce squash dès la première tentative. [Backend](https://github.com/Qamrito-90/ritomer/actions/runs/47525518260/attempts/1) · [Frontend](https://github.com/Qamrito-90/ritomer/actions/runs/47525518169/attempts/1)
 
 ## Mandat M4-P2 initial
 
@@ -21,7 +36,7 @@ Budget partagé de 21 jours calendaires depuis l’accord, échéance 2026-12-26
 
 ## Fichiers du lot
 
-Les chemins suivants sont relatifs à la racine de la copie de travail. Le dossier de preuves et les artefacts de campagne résident hors du diff dans out/m4-052-local.
+Cet inventaire conserve les chemins du lot applicatif au moment de la PR 142, avant le déplacement de cette spec. Le dossier de preuves et les artefacts de campagne résident hors du diff dans out/m4-052-local.
 
 - `specs/active/052-m4-mapping-assistant.md`
 - `evals/mapping/m4-synthetic-cases-v1.json`

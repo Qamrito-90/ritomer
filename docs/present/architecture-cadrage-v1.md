@@ -8,7 +8,7 @@ Il ne remplace ni les ADRs, ni les specs, ni les contrats, ni les runbooks. Il f
 
 ## Ce qui est vrai maintenant
 
-Le candidat M4 raccorde les missions à la commande déterministe du module de mapping sur la configuration combinée V28. Le reçu, l’affectation et les audits partagent la transaction du dossier. [Spec 052](../../specs/active/052-m4-mapping-assistant.md)
+M4-P2, livré sur `main`, raccorde les missions à la commande déterministe du module de mapping sur la configuration combinée V28. Le reçu, l’affectation et les audits partagent la transaction du dossier. [Spec 052](../../specs/done/052-m4-mapping-assistant.md)
 
 - Le produit s'execute dans un monolithe modulaire Kotlin / Spring Boot.
 - Les frontieres de modules sont strictes et verifiees.
@@ -56,7 +56,6 @@ réelles de cette route ont été acquises lors de la reprise TLS. B39 a vérifi
 ## Trajectoire architecture approuvee, non livree
 
 - L’adaptation future du registre interne à MCP conserve la lecture seule par défaut. Toute mutation requiert une confirmation humaine puis une commande métier déterministe.
-- M4 cible le Mapping Assistant comme premier slice IA-native sur le kernel M3 ; il ne reprend pas le rail 042.
 - La preparation MCP commence par les ports, schemas et le registre interne en M2/M3. Le runtime `Model Context Protocol` est cible en M6, client-first ; un serveur Ritomer n'est envisage que pour un besoin de client externe reel et prouve.
 - Cette trajectoire n'introduit dans M0 ni nouveau module runtime, ni microservice, ni GraphQL, ni RLS generalisee, ni nouveau deploiement.
 

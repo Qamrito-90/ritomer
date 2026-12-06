@@ -8,9 +8,8 @@ Il ne remplace ni la vision IA, ni le playbook IA, ni les contrats et garde-fous
 
 ## Ce qui est vrai maintenant
 
-Sur le dossier M4 synthétique, la mission prépare une proposition versionnée ou une abstention sur le simulateur M2. La décision humaine est liée à cette proposition et à sa preuve. La qualité d’un modèle réel sur le corpus reste à mesurer. [Spec 052](../../specs/active/052-m4-mapping-assistant.md)
+Sur le dossier M4 synthétique, la mission prépare une proposition versionnée ou une abstention sur le simulateur M2. La décision humaine est liée à cette proposition et à sa preuve. La qualité d’un modèle réel sur le corpus reste à mesurer. [Spec 052](../../specs/done/052-m4-mapping-assistant.md)
 
-- Le produit est AI-ready, mais pas encore AI-native dans le runtime.
 - M1 a livré le parcours authentifié du comptable. M2 a atteint son résultat sur le dossier synthétique qualifié. [Bilan de M2](../product/v1-plan.md#bilan-de-m2)
 - M3 a livré sur `main` un agent borné à deux outils de lecture et à une tentative au plus sur le simulateur M2. Sur le dossier synthétique, le comptable retrouve la proposition sourcée et sa décision après rechargement. Son accord laisse le compte libre. Les lectures passent par les services métier. Le modèle n’accède jamais directement à la base. [Bilan de M3](../product/v1-plan.md#bilan-de-m3)
 - Ce cadrage ne constitue aucune autorisation. Les etats de review, delivery, merge, decision owner et autorisation vivent uniquement dans les Evidence Packs, la pull request et les records specialises.
@@ -34,7 +33,6 @@ Sur le dossier M4 synthétique, la mission prépare une proposition versionnée 
 ## Trajectoire IA approuvee, non livree
 
 - La [revue du SDK pour 048](../../policies/dependency-security-review-m2.md) portait sur le transport simulé. Au-delà de l’essai ponctuel de 049, toute nouvelle exécution réelle exige une autorisation distincte.
-- M4 cible le Mapping Assistant comme premier slice IA-native, en reutilisant les services deterministes de mapping et la revue humaine sans reprendre le rail 042.
 - MCP signifie `Model Context Protocol`. Il n'est ni un modele, ni un agent, ni un orchestrateur. Sa sequence cible est `INTERNAL_TOOL_REGISTRY -> MCP_CAPABILITY_CATALOG -> MCP_CLIENT_READ_ONLY -> AUTHORIZED_EXTERNAL_RESOURCES_AND_TOOLS -> MCP_SERVER_ONLY_IF_A_REAL_EXTERNAL_CLIENT_NEED_EXISTS`.
 - La readiness MCP commence en M2/M3 par des ports, schemas et un registre adaptables. Aucun runtime MCP n'est active avant M6 ; M6 est client-first et un serveur exige un besoin externe reel et prouve.
 - Aucun provider, secret, SDK, appel reseau, agent runtime, runtime MCP ou multi-provider n'est active par M0.
