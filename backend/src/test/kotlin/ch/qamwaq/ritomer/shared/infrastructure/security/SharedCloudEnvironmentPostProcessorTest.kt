@@ -84,6 +84,12 @@ class SharedCloudEnvironmentPostProcessorTest {
   @Test
   fun `closed cloud configuration passes without opening database or network`() {
     check(properties())
+    check(properties().apply { put("ritomer.missions.enabled", "true") })
+    listOf("ritomer.ai.mapping-local-inference.real-enabled", "ritomer.closing-missions.enabled", "ritomer.journal.enabled").forEach {
+      org.assertj.core.api.Assertions.assertThatThrownBy { check(properties().apply {
+        put("ritomer.missions.enabled", "true"); put(it, "true")
+      }) }.hasMessage("SHARED_CLOUD_CONFIGURATION_REJECTED")
+    }
     check(properties().apply { put("ritomer.security.shared.qualification-enabled", "true") })
   }
 

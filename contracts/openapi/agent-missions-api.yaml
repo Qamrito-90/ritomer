@@ -1,8 +1,15 @@
 openapi: 3.1.0
 info:
-  title: Ritomer local agent missions
-  version: 1.1.0
-  description: Local synthetic missions require an ACCOUNTANT browser session and SIMULATOR. M3 records agreement without assignment. In the combined M4 dataset only an explicit decision on a persisted proposal can create a mapping.
+  title: Ritomer synthetic agent missions
+  version: 1.2.0
+  description: |
+    Synthetic missions require an ACCOUNTANT session. Local M3 records agreement in REVIEW_ONLY.
+    Local M4 and explicitly enabled shared-internal M5.1 use ASSIGNMENT for the six corpus accounts.
+    The shared session uses the M1 OIDC admission and CSRF rules. Each request resolves the tenant,
+    actor and registered folder. An unregistered tenant/folder pair returns 404. Writes require a draft.
+    Reading a receipt never invokes the simulator. Retrying a mission ID returns its durable state.
+    A concurrent launch may return 409. Recovery of uncertain consumption closes the running attempt
+    without invoking again. Only an explicit decision on a persisted proposal can create a mapping.
 security:
   - session: []
 paths:

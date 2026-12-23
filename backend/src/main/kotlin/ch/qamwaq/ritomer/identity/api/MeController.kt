@@ -17,8 +17,14 @@ class MeController(
   @GetMapping("/me")
   fun me(): MeResponse {
     val resolved = currentActorService.currentActor().toResponse()
-    if (resolved.activeTenant == null || env?.activeProfiles?.toSet() != setOf("local")) return resolved
-    return resolved.copy(workspaceCapabilities = contributors.map { it.workspaceCapability }.distinct().sorted())
+    if (resolved.activeTenant == null) return resolved
+    val mounted = contributors.map { it.workspaceCapability }.distinct().sorted()
+    val available = when (env?.activeProfiles?.toSet()) {
+      setOf("local") -> mounted
+      setOf("shared-internal") -> mounted.filter { it == "M4_SHARED_MISSIONS" && "ACCOUNTANT" in resolved.effectiveRoles }
+      else -> emptyList()
+    }
+    return resolved.copy(workspaceCapabilities = available)
   }
 }
 

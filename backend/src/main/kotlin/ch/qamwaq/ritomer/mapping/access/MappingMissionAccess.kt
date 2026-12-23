@@ -38,17 +38,27 @@ val M4_SYNTHETIC_ACCOUNTS = mapOf(
 )
 const val M4_SOURCE_FILE = "m4-synthetic-accounts.csv"
 
+fun interface MissionAssignmentFolders {
+  fun contains(tenant: UUID, folder: UUID): Boolean
+
+  companion object {
+    val historical = MissionAssignmentFolders { tenant, folder ->
+      tenant == M2_SYNTHETIC_TENANT && folder == M4_SYNTHETIC_FOLDER
+    }
+  }
+}
+
 @Service
 class LocalMappingMissionAccess(
   private val folders: ClosingFolderAccess, private val imports: BalanceImportAccess,
   private val mappings: ManualMappingAccess, private val targets: ManualMappingTargetCatalog,
-  private val manual: ManualMappingService
+  private val manual: ManualMappingService,
+  private val assignmentFolders: MissionAssignmentFolders = MissionAssignmentFolders.historical
 ) : MappingMissionAccess {
   override fun freeAccount(tenant: UUID, folder: UUID, account: String): MissionAccount? {
-    if (tenant != M2_SYNTHETIC_TENANT) return null
-    val (source, accounts) = when (folder) {
-      M2_SYNTHETIC_FOLDER -> "m2-local-bank-synthetic.csv" to mapOf("1000" to "Local Bank CHF")
-      M4_SYNTHETIC_FOLDER -> M4_SOURCE_FILE to M4_SYNTHETIC_ACCOUNTS
+    val (source, accounts) = when {
+      tenant == M2_SYNTHETIC_TENANT && folder == M2_SYNTHETIC_FOLDER -> "m2-local-bank-synthetic.csv" to mapOf("1000" to "Local Bank CHF")
+      assignmentFolders.contains(tenant, folder) -> M4_SOURCE_FILE to M4_SYNTHETIC_ACCOUNTS
       else -> return null
     }
     val label = accounts[account] ?: return null
@@ -63,7 +73,7 @@ class LocalMappingMissionAccess(
 
   /** Called only inside the decision transaction, after admission under the folder lock. */
   override fun applyToFreeAccount(access: TenantAccessContext, folder: UUID, account: String, target: String): AppliedMissionMapping {
-    check(folder == M4_SYNTHETIC_FOLDER && access.tenantId == M2_SYNTHETIC_TENANT && account in M4_SYNTHETIC_ACCOUNTS)
+    check(assignmentFolders.contains(access.tenantId, folder) && account in M4_SYNTHETIC_ACCOUNTS)
     val written = manual.upsert(access, folder, ManualMappingUpsertCommand(account, target))
     check(written.outcome == ManualMappingUpsertOutcome.CREATED)
     val saved = mappings.getCurrentProjection(access.tenantId, folder).mappings.single { it.accountCode == account }

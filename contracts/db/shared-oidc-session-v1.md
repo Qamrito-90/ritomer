@@ -130,3 +130,7 @@ la quarantaine en place. La campagne locale a réussi targeted 13 et FULL 55
 (13 inclus dans 55), puis M12 5 ; ses records sont clos. Les objets exacts et
 limites figurent dans le [archive PostgreSQL du 7 octobre](../../runbooks/archive/m1-2-shared-nonproduction-avant-nettoyage-20261114.txt#L1255).
 Chaque nouvelle exécution ou delivery exige ses propres autorisations applicables.
+
+## M5.1 synthetic actors
+
+V29 retains the V11 shared OIDC binding and session format. A is the existing accountant, M5B is a distinct accountant in tenant B, and M5R is the reviewer in tenant A. The operator modes reuse M1's issuer/subject binding, generation checks and revocation path. Existing identities retain their memberships. The mission registry admits folders. Effective database privileges and login through Google require shared qualification.

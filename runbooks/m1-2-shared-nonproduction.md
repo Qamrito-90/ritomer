@@ -2,6 +2,8 @@
 
 ## État courant
 
+Pour les missions partagées sur V29, voir [M5.1 en non-production](#m51-en-non-production). Les résultats de B39 ci-dessous concernent le socle M1.2.
+
 Le 26 novembre 2026, la campagne B39 a satisfait le contrat `BROWSER_UI` dans l’environnement partagé de non-production. Ritomer a admis A, B puis A reconnecté avec Google. Les deux lectures de collecte à 60 secondes d’intervalle ont corrélé les mêmes 37 opérations. Pour A et B, le profil, la pièce et l’export ont chacun été servis par deux instances d’une même révision. Les quatre lectures hors tenant ont reçu HTTP 404.
 
 Après révocation, A a reçu HTTP 403. Après restauration, le navigateur de A a reçu HTTP 401 jusqu’à sa reconnexion. La déconnexion normale a renvoyé HTTP 204 puis le profil de A a renvoyé HTTP 401. B a conservé ses trois accès. Le rail PostgreSQL local à deux JVM couvre le refus du cookie exact et de l’ancien CSRF. Le rejeu exact inter-instance après déconnexion reste non mesuré sur Cloud.
@@ -369,3 +371,25 @@ autorisations ne sont pas des instructions actives et ne sont pas à recharger
 comme prérequis de chaque exécution. Les critères et contrôles actuels ci-dessus
 restent obligatoires. Les contrats applicables restent les références pour leurs
 domaines respectifs.
+
+## M5.1 en non-production
+
+La [qualification du 23 décembre 2026](../specs/done/053-shared-m4-decision.md) a laissé la base synthétique en V29. Au dernier contrôle, Cloud Run était en mode manuel à zéro, Cloud SQL en `NEVER` et le Job opérateur neutre et inactif. L’arrêt conserve les données et les coûts de stockage peuvent continuer.
+
+### Rétention et retrait
+
+La rétention initiale de 30 jours expire le **12 janvier 2027 à 12 h 59 min 49 s, heure de Zurich**. La sauvegarde finale ne prolonge pas ce délai. Aucune purge automatique n’est établie.
+
+- Avant l’échéance, inventorier les données de l’instance dédiée, les copies isolées, les sauvegardes automatiques et à la demande et les exports Storage. Décider explicitement du retrait à l’échéance ou d’une prolongation autorisée.
+- Restaurer toute ancienne sauvegarde sur une cible isolée. Les sauvegardes automatiques peuvent contenir des accès temporaires. Retirer les comptes et droits temporaires restaurés, fermer les sessions et révoquer les liaisons avant toute remise en service. Vérifier les retraits, les droits effectifs, les décisions et les audits. Ne jamais écraser la source en présence d’écritures inexpliquées.
+- Vérifier l’attribution et les dépendances des versions et contenants de secrets, du compte de service, des rôles, du DNS et des règles réseau dédiés. Ne retirer que les éléments devenus inutiles, sur autorisation distincte. Préserver les preuves, les ressources partagées et les artefacts réutilisables. Consigner le résultat des retraits et les frais résiduels.
+
+### Repères pour une intervention autorisée
+
+Le profil partagé conserve la session JDBC M1 et le frontend embarqué. Les missions sont désactivées par défaut. Toute nouvelle intervention exige une autorisation liée à l’artefact exact, à son empreinte, à la cible et à la commande. Sur la base existante, vérifier l’état avant reprise et conserver les dossiers, imports et décisions. Les étapes d’initialisation ci-dessous ne sont pas à rejouer.
+
+- Avant migration, identifier le responsable, réserver une fenêtre sans trafic, vérifier sauvegarde et restauration, tenants synthétiques et durée de conservation. Relever la version de départ. Les modes M1 continuent de vérifier le schéma V11.
+- Sur la cible autorisée, `m5-migrate` accepte V11, V28 ou la répétition sur V29. Il contrôle l’inventaire, applique les migrations jusqu’à V29, installe les droits et prépare les identités. Un échec maintient la fenêtre fermée.
+- Préparer un dossier brouillon par tenant avec l’import des six comptes du corpus M4 et la taxonomie V2. `m5-register` fixe les deux dossiers existants via `RITOMER_M5_FOLDER_A` et `RITOMER_M5_FOLDER_B`. `m5-bind` et `m5-revoke` conservent le protocole M1 pour A, M5B et M5R. `m5-probe` contrôle les droits du runtime et la vérification TLS. Conserver uniquement des preuves expurgées.
+- Le profil `shared-internal` peut ouvrir les missions via `RITOMER_M5_SHARED_MISSIONS_ENABLED=true`. Désactiver le drapeau ferme les missions. Le retour à un schéma antérieur exige une restauration autorisée.
+- La tâche Gradle opt-in `m51SharedPostgresProbe` attend PostgreSQL 17 sur 127.0.0.1:15453, une base vide `ritomer_m51_probe`, un rôle `ritomer_m51_probe_owner` autorisé à créer dans public et un rôle `ritomer_m51_probe_runtime` disposant de USAGE seul sur public. Les deux rôles sont non privilégiés. Lier la base jetable au commentaire `M51_DISPOSABLE:<uuid>`, à son OID et au démarrage du cluster en millisecondes UTC. Réserver les variables `RITOMER_M51_PROBE_*` au processus autorisé et vérifier le nettoyage après l’essai.

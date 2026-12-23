@@ -98,6 +98,8 @@ class AgentMissionApiTest : LocalInferenceApiFixture() {
     val create = mapOf("missionId" to id)
     assertThat(mvc.perform(local(get(path)).header("X-Tenant-Id", tenant)).andReturn().response.status).isIn(401, 403)
     assertThat(send(path, create,"invalid").status).isEqualTo(403)
+    val unrelated = "/api/closing-folders/${UUID.randomUUID()}/accounts/1000/missions"
+    assertThat(send(unrelated, create).status).isEqualTo(404)
     assertThat(send(path, create, tenantId = UUID.randomUUID()).status).isEqualTo(403)
     armSimulatedTrial(state)
     assertThat(send(api, emptyMap<String, String>()).status).isEqualTo(200)

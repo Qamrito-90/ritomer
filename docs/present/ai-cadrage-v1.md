@@ -10,6 +10,8 @@ Il ne remplace ni la vision IA, ni le playbook IA, ni les contrats et garde-fous
 
 Sur le dossier M4 synthétique, la mission prépare une proposition versionnée ou une abstention sur le simulateur M2. La décision humaine est liée à cette proposition et à sa preuve. La qualité d’un modèle réel sur le corpus reste à mesurer. [Spec 052](../../specs/done/052-m4-mapping-assistant.md)
 
+Le profil partagé de [M5.1](../../specs/done/053-shared-m4-decision.md) utilise le même corpus synthétique de six comptes. Le simulateur vérifie l’empreinte de la requête et répond localement, sans appel au fournisseur. Seul le comptable décide de l’affectation.
+
 - M1 a livré le parcours authentifié du comptable. M2 a atteint son résultat sur le dossier synthétique qualifié. [Bilan de M2](../product/v1-plan.md#bilan-de-m2)
 - M3 a livré sur `main` un agent borné à deux outils de lecture et à une tentative au plus sur le simulateur M2. Sur le dossier synthétique, le comptable retrouve la proposition sourcée et sa décision après rechargement. Son accord laisse le compte libre. Les lectures passent par les services métier. Le modèle n’accède jamais directement à la base. [Bilan de M3](../product/v1-plan.md#bilan-de-m3)
 - Ce cadrage ne constitue aucune autorisation. Les etats de review, delivery, merge, decision owner et autorisation vivent uniquement dans les Evidence Packs, la pull request et les records specialises.

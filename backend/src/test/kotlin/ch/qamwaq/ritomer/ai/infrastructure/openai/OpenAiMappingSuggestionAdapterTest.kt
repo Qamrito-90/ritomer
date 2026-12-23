@@ -169,6 +169,14 @@ class OpenAiMappingSuggestionAdapterTest {
       assertThat(adapter.simulate(input, grant) { consume -> consume() }.result).isEqualTo(outcome)
       assertThat(adapter.inspect(grant).name).isEqualTo("RECEIPT")
       assertThat(wire).isEqualTo(row["requestSha256"].asText())
+      val shared = SharedCorpusMissionSimulator()
+      val bound = requireNotNull(shared.grantFor(input))
+      var admissions = 0
+      val local = shared.simulate(input, bound) { validate -> admissions++; validate() }
+      assertThat(local.result).isEqualTo(outcome)
+      assertThat(local.trialId).isEqualTo(bound.trialId)
+      assertThat(shared.simulate(input, bound.copy(requestSha256 = "0".repeat(64))) { error("unknown hash dispatched") }.trialId).isNull()
+      assertThat(admissions).isOne()
     }
   }
 

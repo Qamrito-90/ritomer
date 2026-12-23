@@ -1,5 +1,5 @@
 import { RouterProvider } from "react-router-dom";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { createAppMemoryRouter } from "./router";
@@ -1654,4 +1654,22 @@ describe("router manual mapping", () => {
     expect(screen.getByText("erreur serveur controles")).toBeInTheDocument();
     expect(screen.queryByText("Manual mapping is complete on the latest import.")).not.toBeInTheDocument();
   });
+});
+
+it.each(["ACCOUNTANT", "REVIEWER"])("honors the shared offer and effective role %s on the account sheet", async role => {
+  const fetchMock = vi.fn().mockImplementationOnce(() => Promise.resolve(jsonResponse(404, {})));
+  vi.stubGlobal("fetch", fetchMock);
+  try {
+    primeNominalRoute(fetchMock, { me: { ...mePayload([role]), workspaceCapabilities: ["M4_SHARED_MISSIONS"] },
+      extras: [() => jsonResponse(200, [])] });
+    renderClosingRoute();
+    await waitForNominalShell();
+    await userEvent.click(within(getLine("2000")).getByRole("button", { name: "Assistance pour ce compte" }));
+    if (role === "ACCOUNTANT") {
+      await waitFor(() => expect(screen.getByRole("button", { name: "Lancer la mission" })).toBeEnabled());
+    } else {
+      expect(screen.queryByRole("button", { name: "Lancer la mission" })).toBeNull();
+    }
+    expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith("/missions"))).toBe(role === "ACCOUNTANT");
+  } finally { cleanup(); activeRouters.splice(0).forEach(router => router.dispose()); vi.unstubAllGlobals(); }
 });

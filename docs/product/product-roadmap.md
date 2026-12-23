@@ -101,7 +101,7 @@ Le chemin critique produit s'arrête à l'alpha interne stable M5. M6 reste hors
 
 ### M4 — Mapping Assistant Agent
 
-**Livré et qualifié sur le corpus synthétique.** Le comptable a exercé les trois décisions depuis la fiche du compte. La pertinence des réponses d’un modèle réel et la validation en fiduciaire restent ouvertes. M5 demeure à décider. [Bilan de M4](v1-plan.md#bilan-de-m4)
+**Livré et qualifié sur le corpus synthétique.** Le comptable a exercé les trois décisions depuis la fiche du compte. La pertinence des réponses d’un modèle réel et la validation en fiduciaire restent ouvertes. [Bilan de M4](v1-plan.md#bilan-de-m4)
 
 - **Outcome :** le premier slice IA-native exécute le parcours mapping complet sans remplacer l'autorité humaine.
 - **Démo de sortie :** objectif → outils de lecture → proposition sourcée ou abstention → accept/correct/reject → mapping déterministe → vérification et audit liés au run.
@@ -111,6 +111,8 @@ Le chemin critique produit s'arrête à l'alpha interne stable M5. M6 reste hors
 - **Estimation relative :** 3–5 semaines ; maximum 2 specs bornées.
 
 ### M5 — Internal Alpha Hardening
+
+**M5 en cours.** La [spec 053 archivée](../../specs/done/053-shared-m4-decision.md) établit la persistance des décisions après relève et reconnexion Google sur deux entreprises synthétiques. La qualification de M5.1 du 23 décembre 2026 laisse ouverts les critères de répétabilité, d’isolation et de résilience de l’alpha interne.
 
 - **Outcome :** l'alpha authentifiée est partagée en interne, stable, surveillée, récupérable et répétable sans session de debug.
 - **Démo de sortie :** dix runs synthétiques consécutifs sur deux tenants/deux rôles, pannes provider, session expiry, rollback, restore et trois parcours owner de session fraîche.

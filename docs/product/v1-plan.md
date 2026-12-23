@@ -15,7 +15,7 @@ M2_STATUS=DONE_SYNTHETIC_SCOPE
 M3_STATUS=DONE_SYNTHETIC_SCOPE
 M4_STATUS=DONE_SYNTHETIC_SCOPE
 NEXT_MILESTONE=M5_INTERNAL_ALPHA_HARDENING
-M5_STATUS=NOT_STARTED
+M5_STATUS=IN_PROGRESS
 CRITICAL_PATH=M0_TO_M5
 FIRST_AI_NATIVE_VERTICAL_SLICE=MAPPING_ASSISTANT_AGENT
 
@@ -29,6 +29,7 @@ SPEC_049=DONE
 SPEC_050=DONE
 SPEC_051=DONE
 SPEC_052=DONE
+SPEC_053=DONE
 M1_1A_SCOPE=BACKEND_AUTH_TENANT_FOUNDATION_WITH_CORRECTIVE_M8
 M1_1A_IMPLEMENTED=YES
 M1_1_FINAL_OUTCOME_DELIVERED=YES
@@ -83,7 +84,11 @@ La [PR #138](https://github.com/Qamrito-90/ritomer/pull/138) a livré 050 sur `m
 
 La [PR 142](https://github.com/Qamrito-90/ritomer/pull/142) a livré le parcours de décision sur la fiche du compte. La campagne 03 a qualifié la proposition sourcée ou l’abstention, la décision humaine, l’affectation déterministe, la relecture et l’audit sur le dossier synthétique. La spec archivée rattache chaque critère aux contrôles navigateur et SQL, y compris les conflits, les droits et le parcours manuel. [Critères, preuves et limites de 052](../../specs/done/052-m4-mapping-assistant.md#bilan-de-m4-p2)
 
-La qualité des réponses d’un modèle réel sur le corpus et la validation professionnelle restent à établir. M5 demeure le prochain jalon de la roadmap. Son démarrage requiert une décision distincte.
+La qualité des réponses d’un modèle réel sur le corpus et la validation professionnelle restent à établir.
+
+## Bilan de M5.1
+
+Le 23 décembre 2026, la qualification fonctionnelle et opérationnelle de la [spec 053](../../specs/done/053-shared-m4-decision.md) a été acceptée. Sur deux dossiers synthétiques, la correction et le rejet sont restés vérifiables après relève et reconnexion Google. Les cinq connexions se répartissent sur deux campagnes. La [sortie de M5](product-roadmap.md#m5--internal-alpha-hardening) exige encore une utilisation répétable et une exploitation résiliente.
 
 ## Outcome M1.1 local accompli — fondation de session
 

@@ -16,6 +16,27 @@ const ACTIVE_TENANT = {
 
 const CLOSING_FOLDER_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 
+it.each([200, 403, 404, 503])("checks shared account eligibility before enabling a launch (%i)", async status => {
+  const transport = vi.fn<typeof fetch>(async url => String(url).endsWith("/missions")
+    ? Response.json([], { status })
+    : Response.json({ closingFolderId: CLOSING_FOLDER_ID, state: "DISABLED", latestImportVersion: null,
+      taxonomyVersion: 2, errors: [], suggestions: [] }));
+  vi.stubGlobal("fetch", transport);
+  try {
+    render(<AiMappingSuggestionsPanel sharedMissions activeTenant={ACTIVE_TENANT} closingFolderId={CLOSING_FOLDER_ID} accountCode="1100" />);
+    if (status === 200) {
+      await waitFor(() => expect(screen.getByRole("button", { name: "Lancer la mission" })).toBeEnabled());
+    } else if (status === 404) {
+      await waitFor(() => expect(screen.queryByRole("button", { name: "Lancer la mission" })).toBeNull());
+    } else {
+      await screen.findByText(/Suivi indisponible/);
+      expect(screen.getByRole("button", { name: "Lancer la mission" })).toBeDisabled();
+    }
+    expect(transport.mock.calls.some(([url]) => String(url).endsWith("/missions"))).toBe(true);
+    expect(transport.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(0);
+  } finally { vi.unstubAllGlobals(); }
+});
+
 it("records agreement on the displayed version and rereads the mission on remount without a mapping write", async () => {
   vi.stubEnv("VITE_RITOMER_AGENT_MISSIONS", "true");
   const folder = "00480000-0000-4000-8000-000000000004";
