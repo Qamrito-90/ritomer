@@ -68,7 +68,7 @@ private const val TEST_EMAIL = "provider-only@example.test"
 
 @SpringJUnitWebConfig(classes = [SharedOidcHttpHarness::class], initializers = [SharedOidcTestInitializer::class])
 @TestPropertySource(properties = [
-  "ritomer.security.session.enabled=true", "ritomer.security.session.absolute-timeout=8h",
+  "m51.test.offer=true", "ritomer.security.session.enabled=true", "ritomer.security.session.absolute-timeout=8h",
   "ritomer.security.jwt.hmac-secret=", "server.servlet.session.tracking-modes=cookie",
   "server.servlet.session.cookie.name=__Host-ritomer-session", "server.servlet.session.cookie.secure=true",
   "server.servlet.session.cookie.http-only=true", "server.servlet.session.cookie.path=/",
@@ -404,10 +404,17 @@ class SharedOidcSessionSecurityTest {
   @Test
   fun `shared authority still refuses another tenant at the HTTP boundary`() {
     val (_, authenticated) = login()
-    assertThat(mvc.perform(request("/api/me", authenticated).header("X-Tenant-Id", tenant)).andReturn().response.status).isEqualTo(200)
+    val profile = mvc.perform(request("/api/me", authenticated).header("X-Tenant-Id", tenant)).andReturn().response
+    assertThat(profile.status).isEqualTo(200)
+    assertThat(profile.contentAsString).contains("M4_SHARED_MISSIONS")
     val denied = mvc.perform(request("/api/me", authenticated).header("X-Tenant-Id", UUID.randomUUID())).andReturn()
     assertThat(denied.response.status).isEqualTo(403)
     assertThat(denied.response.contentAsString).contains("ACCESS_DENIED")
+    identities.replaceRoles(actorId, tenant, TenantRole.REVIEWER)
+    val (_, reviewer) = login()
+    val readOnly = mvc.perform(request("/api/me", reviewer).header("X-Tenant-Id", tenant)).andReturn().response
+    assertThat(readOnly.status).isEqualTo(200)
+    assertThat(readOnly.contentAsString).contains("REVIEWER").doesNotContain("M4_SHARED_MISSIONS")
   }
 
   @Test
@@ -758,6 +765,10 @@ class SharedOidcTestInitializer : org.springframework.context.ApplicationContext
   CurrentActorService::class, ActorResolutionSupport::class, SecurityAuthenticatedActorProvider::class,
   OidcSessionAuthenticationService::class)
 class SharedOidcHttpHarness {
+  @org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(name = ["m51.test.offer"], havingValue = "true")
+  @Bean fun syntheticMissionOffer() = object : ch.qamwaq.ritomer.shared.application.WorkspaceCapabilityContributor {
+    override val workspaceCapability = "M4_SHARED_MISSIONS"
+  }
   @Bean fun frontend(env: org.springframework.core.env.Environment): SharedFrontendController {
     val index = if (env.getProperty("m12.test.browser") == "true")
       org.springframework.core.io.FileSystemResource("../frontend/dist/index.html")
@@ -926,7 +937,7 @@ class SyntheticOidcProvider : AutoCloseable {
           .issueTime(Date.from(now.minusSeconds(120)))
           .expirationTime(Date.from(if (fault == "expired") now.minusSeconds(1) else now.plusSeconds(300)))
           .claim("email", TEST_EMAIL)
-        if (fault != "missing_nonce") claims.claim("nonce", if (fault == "nonce") "wrong-nonce" else authorization!!["nonce"])
+        if (fault != "missing_nonce") claims.claim("nonce", if (fault == "nonce") "wrong-nonce" else authorization["nonce"])
         val jwt = SignedJWT(JWSHeader.Builder(JWSAlgorithm.RS256).keyID(key.keyID).build(), claims.build())
         jwt.sign(RSASSASigner(if (fault == "signature") wrongKey else key))
         val encoded = jwt.serialize(); issuedTokens.add(encoded)

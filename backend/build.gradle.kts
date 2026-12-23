@@ -442,6 +442,7 @@ providers.environmentVariable(DB_RAIL_BUILD_ROOT_ENV).orNull
 mainSourceSet.resources.srcDir("../contracts/reference")
 
 tasks.processResources {
+  from("../evals/mapping/m4-synthetic-cases-v1.json") { into("ai") }
   from("../contracts/ai/mapping-provider-output-v1.schema.json") { into("ai") }
   from("../prompts/mapping/mapping-suggestion-system-v1.md") { into("ai") }
 }
@@ -724,6 +725,17 @@ listOf("test", "windowsTest").forEach { taskName ->
         }
       }
     })
+  }
+}
+
+// Invoked only by a separately authorized supervisor for the dedicated M5 scratch cluster.
+tasks.register<JavaExec>("m51SharedPostgresProbe") {
+  group = "verification"
+  dependsOn(tasks.testClasses)
+  classpath = testSourceSet.runtimeClasspath
+  mainClass.set("ch.qamwaq.ritomer.missions.SharedMissionPostgresTest")
+  doFirst {
+    require(System.getenv("RITOMER_M51_PROBE_ENABLED") == "true") { "Dedicated M5 qualification required." }
   }
 }
 

@@ -36,7 +36,7 @@ const view = z.object({ mission, history: z.array(z.object({
   .refine(({ mission: m, history }) => {
     const r = m.receipt, p = m.proposal, e = history[history.length - 1];
     const assignment = m.decisionMode === "ASSIGNMENT";
-    if (assignment !== (m.scope.folderId === assignmentFolder) || (assignment && m.status === "AGREED")) return false;
+    if (assignment && m.status === "AGREED") return false;
     if (!(assignment && ["APPLIED", "REJECTED"].includes(m.status))) return !r && m.status !== "APPLIED";
     if (!r || !p || !e || r.actorId !== m.scope.actorId || r.baseRevision !== m.revision - 1 ||
       r.proposalId !== p.id || r.proposalVersion !== p.version || r.fingerprint !== p.fingerprint ||
@@ -51,6 +51,10 @@ export type MissionView = z.infer<typeof view>;
 export type MissionAction = "AGREE" | "ACCEPT" | "CORRECT" | "REJECT" | "CANCEL";
 export const missionOpen = (v: MissionView) => ["RUNNING", "WAITING"].includes(v.mission.status);
 
+export class MissionHttpError extends Error {
+  constructor(readonly status: number) { super("mission_" + status); }
+}
+
 async function call(tenant: ActiveTenant, folder: string, account: string, suffix: string, body: unknown, fetcher: Fetcher) {
   let payload: unknown;
   const response = await requestJson(`/api/closing-folders/${encodeURIComponent(folder)}/accounts/${encodeURIComponent(account)}/missions${suffix}`,
@@ -61,7 +65,7 @@ async function call(tenant: ActiveTenant, folder: string, account: string, suffi
       if (result.ok) payload = await result.json();
       return result;
     }, body === undefined ? 5000 : 35000);
-  if (!response.ok) throw new Error("mission_" + response.status);
+  if (!response.ok) throw new MissionHttpError(response.status);
   return payload;
 }
 

@@ -539,7 +539,7 @@ components:
         - activeTenant
         - effectiveRoles
       properties:
-        workspaceCapabilities: { type: array, uniqueItems: true, items: { type: string }, description: Optional mounted workspace capabilities for the resolved tenant context. }
+        workspaceCapabilities: { type: array, uniqueItems: true, items: { type: string }, description: Optional mounted workspace capabilities for the resolved tenant context. In shared-internal M4_SHARED_MISSIONS advertises the mounted mission surface to ACCOUNTANT only. Each request rechecks the registered folder and tenant. }
         actor:
           $ref: '#/components/schemas/CurrentActor'
         memberships:

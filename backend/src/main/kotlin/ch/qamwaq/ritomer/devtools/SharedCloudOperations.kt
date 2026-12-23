@@ -35,7 +35,8 @@ object SharedCloudOperations {
   const val MIGRATOR = "ritomer_m12_migrator"
   const val RUNTIME = "ritomer_m12_runtime"
   const val BOOTSTRAP = "ritomer_m12_bootstrap"
-  private val modes = setOf("bootstrap", "migrate", "bind", "revoke", "reset-ab", "probe")
+  private val m5Modes = setOf("m5-migrate", "m5-bind", "m5-revoke", "m5-register", "m5-probe")
+  private val modes = m5Modes + setOf("bootstrap", "migrate", "bind", "revoke", "reset-ab", "probe")
   private val noLog = object : Log {
     override fun isDebugEnabled() = false
     override fun debug(message: String?) {}
@@ -78,7 +79,8 @@ object SharedCloudOperations {
   internal class Configuration private constructor(
     val mode: String, val host: String, val address: String, val ca: Path, val user: String,
     private val password: String, val deadline: Instant, val subject: String?, val label: String?, val active: Boolean,
-    private val clock: Clock, internal val resetBindings: List<ResetBinding>, internal val expectedBinding: UUID?
+    private val clock: Clock, internal val resetBindings: List<ResetBinding>, internal val expectedBinding: UUID?,
+    internal val folders: List<UUID>
   ) {
     val database get() = if (mode == "bootstrap") "postgres" else DATABASE
     val url get() = "jdbc:postgresql://$host:5432/$database"
@@ -116,7 +118,7 @@ object SharedCloudOperations {
         require(octets.joinToString(".") == address)
         val ca = Path.of(env.getValue("RITOMER_M12_CA_PATH"))
         require(ca.isAbsolute && Files.isRegularFile(ca) && Files.isReadable(ca))
-        val user = when { mode == "bootstrap" -> BOOTSTRAP; mode == "probe" -> "${RUNTIME}_login"; else -> "${MIGRATOR}_login" }
+        val user = when { mode == "bootstrap" -> BOOTSTRAP; mode in setOf("probe", "m5-probe") -> "${RUNTIME}_login"; else -> "${MIGRATOR}_login" }
         require(env["RITOMER_M12_DB_USER"] == user)
         val password = env.getValue("RITOMER_M12_DB_PASSWORD")
         require(password.isNotBlank() && password.length <= 256)
@@ -124,11 +126,15 @@ object SharedCloudOperations {
         require(deadline.isAfter(clock.instant()) && !deadline.isAfter(clock.instant().plusSeconds(600)))
         val label = env["RITOMER_M12_ACTOR"]
         val subject = env["RITOMER_M12_SUBJECT"]
-        if (mode in setOf("bind", "revoke")) require(label in setOf("A", "B")) else require(label == null)
-        if (mode == "bind") require(subject != null && subject.matches(Regex("[0-9]{1,255}"))) else require(subject == null)
+        when (mode) {
+          "bind", "revoke" -> require(label in setOf("A", "B"))
+          "m5-bind", "m5-revoke" -> require(label in setOf("A", "M5B", "M5R"))
+          else -> require(label == null)
+        }
+        if (mode in setOf("bind", "m5-bind")) require(subject != null && subject.matches(Regex("[0-9]{1,255}"))) else require(subject == null)
         val active = env["RITOMER_M12_BINDING_ACTIVE"]
-        if (mode == "revoke") require(active in setOf("true", "false")) else require(active == null)
-        val expectedBinding = if(mode=="revoke") UUID.fromString(env.getValue("RITOMER_M12_EXPECTED_BINDING")) else {
+        if (mode in setOf("revoke", "m5-revoke")) require(active in setOf("true", "false")) else require(active == null)
+        val expectedBinding = if(mode in setOf("revoke","m5-revoke")) UUID.fromString(env.getValue("RITOMER_M12_EXPECTED_BINDING")) else {
           require(env["RITOMER_M12_EXPECTED_BINDING"] == null); null
         }
         val resetBindings = if (mode == "reset-ab") listOf("A", "B").map { resetLabel ->
@@ -140,7 +146,14 @@ object SharedCloudOperations {
           require(listOf("A", "B").none { env.containsKey("RITOMER_M12_SUBJECT_$it") || env.containsKey("RITOMER_M12_RESET_BINDING_$it") })
           emptyList()
         }
-        Configuration(mode, host, address, ca, user, password, deadline, subject, label, active == "true", clock, resetBindings, expectedBinding)
+        val slots = listOf("RITOMER_M5_FOLDER_A", "RITOMER_M5_FOLDER_B")
+        val folders = if (mode == "m5-register") slots.map { UUID.fromString(env.getValue(it)) }.also { selected ->
+          require(selected.distinct().size == 2)
+          require(selected.none { it == ch.qamwaq.ritomer.mapping.access.M2_SYNTHETIC_FOLDER ||
+            it == ch.qamwaq.ritomer.mapping.access.M4_SYNTHETIC_FOLDER })
+        }
+          else emptyList<UUID>().also { require(slots.none(env::containsKey)) }
+        Configuration(mode, host, address, ca, user, password, deadline, subject, label, active == "true", clock, resetBindings, expectedBinding, folders)
       } catch (_: Exception) { throw ConfigurationRejected() }
     }
   }
@@ -160,7 +173,7 @@ object SharedCloudOperations {
       assertTarget(connection, config)
       if (mode == "bootstrap") bootstrap(connection, config)
       else {
-        if (mode != "probe") {
+        if (mode !in setOf("probe", "m5-probe")) {
           executeSql(connection, config, "SET ROLE $MIGRATOR")
           require(scalar(connection, config, "SELECT current_user") == MIGRATOR)
         }
@@ -171,16 +184,36 @@ object SharedCloudOperations {
             assertSchema(connection, config)
             transaction(connection, config) { grantRuntime(connection, config); seedIdentities(connection, config) }
           }
-          "bind" -> transaction(connection, config) { assertSchema(connection, config); bind(connection, config) }
-          "revoke" -> transaction(connection, config) { assertSchema(connection, config); revoke(connection, config) }
+          "m5-migrate" -> {
+            val previous = scalar(connection, config, "SELECT max(version::integer)::text FROM public.flyway_schema_history WHERE success").toInt()
+            require(previous in setOf(11, 28, 29))
+            assertSchema(connection, config, previous)
+            val flyway = migration(config, connector)
+            require(flyway.info().all().map { it.version?.version } == (1..29).map(Int::toString))
+            flyway.migrate()
+            flyway.validate()
+            assertSchema(connection, config)
+            transaction(connection, config) { grantRuntime(connection, config); seedIdentities(connection, config) }
+          }
+          "m5-register" -> transaction(connection, config) {
+            assertSchema(connection, config)
+            listOf(DemoSeedLocalDataset.tenantId, tenantB).forEachIndexed { index, tenant ->
+              val slot = listOf("A", "B")[index]
+              val folder = config.folders[index]
+              update(connection, config, "INSERT INTO m5_mission_folder(slot,tenant_id,closing_folder_id) VALUES (?,?,?) ON CONFLICT DO NOTHING", slot, tenant, folder)
+              require(scalar(connection, config, "SELECT count(*)::text FROM m5_mission_folder WHERE slot=? AND tenant_id=? AND closing_folder_id=?", slot, tenant, folder) == "1")
+            }
+          }
+          "bind", "m5-bind" -> transaction(connection, config) { assertSchema(connection, config); bind(connection, config) }
+          "revoke", "m5-revoke" -> transaction(connection, config) { assertSchema(connection, config); revoke(connection, config) }
           "reset-ab" -> transaction(connection, config) { assertSchema(connection, config); resetBindings(connection, config) }
-          "probe" -> probe(connection, config)
+          "probe", "m5-probe" -> probe(connection, config)
           else -> error("MODE_REJECTED")
         }
       }
       config.withinBudget()
     }
-    if (mode == "probe") {
+    if (mode in setOf("probe", "m5-probe")) {
       tlsProbe(config)
       config.withinBudget()
       connector(config).use { assertTarget(it, config) }
@@ -206,7 +239,7 @@ object SharedCloudOperations {
 
   internal fun verifyTls(config: Configuration,
     open: (String, Properties) -> Connection = { url, props -> DriverManager.getConnection(url, props) }) {
-    require(config.mode == "probe")
+    require(config.mode in setOf("probe", "m5-probe"))
     fun rejected(url: String, properties: Properties, hostname: Boolean) {
       config.withinBudget()
       try { open(url, properties).use { } }
@@ -238,7 +271,9 @@ object SharedCloudOperations {
     silenceLibraries()
     return Flyway.configure().dataSource(migratingDataSource(config, connector))
       // Flyway resets LogFactory at load(); console deliberately selects our silent fallback.
-      .loggers("console").locations("classpath:db/migration").cleanDisabled(true).validateOnMigrate(true)
+      .loggers("console").locations(*(if (config.mode == "m5-migrate")
+        ch.qamwaq.ritomer.shared.application.LocalClosingMigrations.combinedLocations.keys.toList() + "classpath:db/m5-internal"
+        else listOf("classpath:db/migration")).toTypedArray()).cleanDisabled(true).validateOnMigrate(true)
       .schemas("public").defaultSchema("public").createSchemas(false)
       .baselineOnMigrate(false).outOfOrder(false).load()
   }
@@ -278,7 +313,7 @@ object SharedCloudOperations {
     if (config.mode != "bootstrap") {
       require(scalar(connection, config, "SELECT (NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolreplication AND NOT rolbypassrls)::text FROM pg_roles WHERE rolname=session_user") == "true")
       require(scalar(connection, config, "SELECT pg_has_role(session_user, 'cloudsqlsuperuser', 'MEMBER')::text") == "false")
-      val expectedRole = if (config.mode == "probe") RUNTIME else MIGRATOR
+      val expectedRole = if (config.mode in setOf("probe", "m5-probe")) RUNTIME else MIGRATOR
       require(scalar(connection, config, "SELECT count(*)::text FROM pg_auth_members WHERE member=(SELECT oid FROM pg_roles WHERE rolname=session_user)") == "1")
       require(scalar(connection, config, "SELECT count(*)::text FROM pg_auth_members m JOIN pg_roles r ON r.oid=m.roleid WHERE m.member=(SELECT oid FROM pg_roles WHERE rolname=session_user) AND r.rolname=? AND NOT m.admin_option AND m.inherit_option AND m.set_option", expectedRole) == "1")
       for (role in listOf(MIGRATOR, RUNTIME)) {
@@ -318,15 +353,34 @@ object SharedCloudOperations {
     "oidc_authorization_transaction" to "SELECT, INSERT, UPDATE, DELETE"
   )
 
-  private fun assertSchema(connection: Connection, config: Configuration) {
+  internal val m5Tables = """adjustment_draft_revision adjustment_posting adjustment_preparation workpaper_basis_record
+    export_pack_journal_basis workspace_preference workspace_tree_preference closing_folder_successor period_mapping_proposal
+    adjustment_replacement_link adjustment_draft_disposition closing_review_conclusion closing_folder_revision closing_revision_pack
+    mapping_review_flag document_series document_link document_library_command historical_correction_resolution
+    statement_presentation_order balance_import_monetary_unit agent_mission agent_mission_event""".trimIndent().split(Regex("\\s+")).toSet()
+
+  internal val m5Grants = runtimeGrants + m5Tables.associateWith { "" } + mapOf(
+    "m5_mission_folder" to "SELECT", "agent_mission" to "SELECT, INSERT, UPDATE", "agent_mission_event" to "SELECT, INSERT",
+    // V23's trigger creates the anchors for documents uploaded through the historic route.
+    "document_series" to "INSERT", "document_link" to "INSERT"
+  )
+
+  private fun grants(config: Configuration) = if (config.mode in m5Modes) m5Grants else runtimeGrants
+
+  private fun assertSchema(connection: Connection, config: Configuration, last: Int = if (config.mode in m5Modes) 29 else 11) {
     connection.prepareStatement("SELECT version, success FROM public.flyway_schema_history ORDER BY installed_rank").use { statement ->
       statement.queryTimeout = config.remainingSeconds()
       statement.executeQuery().use { rows ->
-        for (version in 1..11) require(rows.next() && rows.getString(1) == version.toString() && rows.getBoolean(2))
+        for (version in 1..last) require(rows.next() && rows.getString(1) == version.toString() && rows.getBoolean(2))
         require(!rows.next())
       }
     }
-    val expected = runtimeGrants.keys + "flyway_schema_history"
+    assertRelations(connection, config, last)
+  }
+
+  private fun assertRelations(connection: Connection, config: Configuration, last: Int) {
+    val expected = runtimeGrants.keys + (if (last >= 28) m5Tables else emptySet()) +
+      (if (last == 29) setOf("m5_mission_folder") else emptySet()) + "flyway_schema_history"
     val tables = mutableSetOf<String>()
     connection.prepareStatement("SELECT tablename, tableowner FROM pg_tables WHERE schemaname='public'").use { statement ->
       statement.queryTimeout = config.remainingSeconds()
@@ -335,7 +389,12 @@ object SharedCloudOperations {
       } }
     }
     require(tables == expected.toSet())
-    require(scalar(connection, config, "SELECT count(*)::text FROM pg_class JOIN pg_namespace n ON n.oid=relnamespace WHERE n.nspname='public' AND relkind='S'") == "0")
+    require(scalar(connection, config, "SELECT count(*)::text FROM pg_class JOIN pg_namespace n ON n.oid=relnamespace WHERE n.nspname='public' AND relkind='S'") == if (last >= 28) "1" else "0")
+    val views = scalar(connection, config,
+      "SELECT coalesce(string_agg(viewname, ',' order by viewname),'') FROM pg_views WHERE schemaname='public'")
+    require(views == if (last >= 28) "document_current_linked" else "")
+    if (last >= 28) require(scalar(connection, config,
+      "SELECT pg_get_serial_sequence('public.workpaper_basis_record','record_no')") == "public.workpaper_basis_record_record_no_seq")
   }
 
   private fun grantRuntime(connection: Connection, config: Configuration) {
@@ -346,18 +405,29 @@ object SharedCloudOperations {
     executeSql(connection, config, "ALTER DEFAULT PRIVILEGES FOR ROLE $MIGRATOR IN SCHEMA public REVOKE ALL ON TABLES FROM PUBLIC, $RUNTIME")
     executeSql(connection, config, "ALTER DEFAULT PRIVILEGES FOR ROLE $MIGRATOR IN SCHEMA public REVOKE ALL ON SEQUENCES FROM PUBLIC, $RUNTIME")
     executeSql(connection, config, "ALTER DEFAULT PRIVILEGES FOR ROLE $MIGRATOR REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC")
-    runtimeGrants.forEach { (table, privileges) -> executeSql(connection, config, "GRANT $privileges ON TABLE public.$table TO $RUNTIME") }
+    if (config.mode in m5Modes) executeSql(connection, config, "REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC, $RUNTIME")
+    grants(config).filterValues { it.isNotEmpty() }.forEach { (table, privileges) -> executeSql(connection, config, "GRANT $privileges ON TABLE public.$table TO $RUNTIME") }
   }
 
   internal val tenantB: UUID = UUID.fromString("047c0000-0000-4000-8000-000000000001")
-  private fun actor(label: String?) = when (label) { "A" -> DemoSeedLocalDataset.accountantActor; "B" -> DemoSeedLocalDataset.admin046bActor; else -> error("ACTOR_REJECTED") }
+  private fun actor(label: String?) = when (label) {
+    "A" -> DemoSeedLocalDataset.accountantActor
+    "B" -> DemoSeedLocalDataset.admin046bActor
+    "M5R" -> DemoSeedLocalDataset.reviewer043bActor
+    "M5B" -> DemoSeedLocalDataset.accountantActor.copy(
+      userId = UUID.fromString("00530000-0000-4000-8000-000000000002"),
+      membershipId = UUID.fromString("00530000-0000-4000-8000-000000000003"),
+      externalSubject = "m5-accountant-b", email = "m5-b@example.invalid", displayName = "M5 Comptable B")
+    else -> error("ACTOR_REJECTED")
+  }
   private fun seedIdentities(connection: Connection, config: Configuration) {
     // Fixed synthetic tenants and actors only. Closing folders are created later through the business API.
-    for (label in listOf("A", "B")) {
+    val labels = if (config.mode == "m5-migrate") listOf("A", "B", "M5B", "M5R") else listOf("A", "B")
+    for (label in labels) {
       val actor = actor(label)
-      val tenant = if (label == "A") DemoSeedLocalDataset.tenantId else tenantB
-      val slug = if (label == "A") DemoSeedLocalDataset.tenantSlug else "ritomer-m12-b-synthetic"
-      val name = if (label == "A") DemoSeedLocalDataset.tenantLegalName else "Ritomer M12 B (synthetic)"
+      val tenant = if (label in setOf("A", "M5R")) DemoSeedLocalDataset.tenantId else tenantB
+      val slug = if (tenant == DemoSeedLocalDataset.tenantId) DemoSeedLocalDataset.tenantSlug else "ritomer-m12-b-synthetic"
+      val name = if (tenant == DemoSeedLocalDataset.tenantId) DemoSeedLocalDataset.tenantLegalName else "Ritomer M12 B (synthetic)"
       update(connection, config, "INSERT INTO tenant(id,slug,legal_name) VALUES (?,?,?) ON CONFLICT DO NOTHING", tenant, slug, name)
       require(scalar(connection, config, "SELECT count(*)::text FROM tenant WHERE id=? AND slug=? AND legal_name=? AND status='ACTIVE'", tenant, slug, name) == "1")
       update(connection, config, "INSERT INTO app_user(id,external_subject,email,display_name) VALUES (?,?,?,?) ON CONFLICT DO NOTHING", actor.userId, actor.externalSubject, actor.email, actor.displayName)
@@ -452,7 +522,12 @@ object SharedCloudOperations {
     require(scalar(connection, config, "SELECT has_database_privilege(current_user, current_database(), 'CREATE')::text") == "false")
     require(scalar(connection, config, "SELECT has_database_privilege(current_user, current_database(), 'TEMPORARY')::text") == "false")
     require(scalar(connection, config, "SELECT has_schema_privilege(current_user, 'public', 'CREATE')::text") == "false")
-    for ((table, privileges) in runtimeGrants + ("flyway_schema_history" to "")) {
+    val sharedMissions = config.mode == "m5-probe"
+    assertRelations(connection, config, if (sharedMissions) 29 else 11)
+    val viewAcl = if (sharedMissions) mapOf("document_current_linked" to "") else emptyMap()
+    if (sharedMissions) require(scalar(connection, config,
+      "SELECT has_sequence_privilege(current_user,'public.workpaper_basis_record_record_no_seq','USAGE,SELECT,UPDATE')::text") == "false")
+    for ((table, privileges) in grants(config) + viewAcl + ("flyway_schema_history" to "")) {
       for (privilege in listOf("SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER", "MAINTAIN"))
         require(scalar(connection, config, "SELECT has_table_privilege(current_user, 'public.$table', '$privilege')::text") == (privilege in privileges.split(", ")).toString())
     }

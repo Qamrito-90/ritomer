@@ -19,7 +19,7 @@ import org.springframework.mock.env.MockEnvironment
 import org.springframework.security.access.AccessDeniedException
 import org.springframework.web.server.ResponseStatusException
 
-class MemoryMissions : AgentMissionRepository {
+class MemoryMissions(private val holdsGuard: (AgentMission) -> Boolean = { false }) : AgentMissionRepository {
   val rows = mutableMapOf<UUID, AgentMission>()
   val events = mutableMapOf<UUID, MutableList<MissionEvent>>()
   @Synchronized override fun <T:Any> transaction(work: () -> T) = work()
@@ -29,9 +29,11 @@ class MemoryMissions : AgentMissionRepository {
   @Synchronized override fun history(mission: AgentMission) = events[mission.id].orEmpty().filter { it.revision<=mission.revision }
   override fun hasGrant(tenantId: UUID, trialId: UUID) = rows.values.any { it.scope.tenantId == tenantId && it.trialId == trialId }
   override fun create(mission: AgentMission) = rows.putIfAbsent(mission.id, mission) == null
-  override fun record(mission: AgentMission, event: MissionEvent) {
+  override fun record(mission: AgentMission, event: MissionEvent, guardedPrevious: AgentMission?): Boolean {
+    if (guardedPrevious != null && (rows[mission.id] != guardedPrevious || !holdsGuard(guardedPrevious))) return false
     rows[mission.id] = mission
     events.getOrPut(mission.id) { mutableListOf() }.add(event)
+    return true
   }
 }
 
@@ -102,6 +104,8 @@ class AgentMissionServiceTest {
     assertThatThrownBy { m4.start(M4_SYNTHETIC_FOLDER, "1100", id) }.isInstanceOf(ResponseStatusException::class.java)
     assertThat(store.rows).isEmpty()
     assertThat(sends).isZero()
+    assertThatThrownBy { service.start(UUID.randomUUID(), "1000", id) }.isInstanceOf(ResponseStatusException::class.java)
+    assertThat(store.rows).isEmpty()
   }
 
   @Test fun `correction uses one admission instant and a different retry never changes the receipt`() {

@@ -15,7 +15,7 @@ import org.springframework.web.bind.annotation.*
 data class StartAgentMission(val missionId: UUID)
 
 @RestController
-@Profile("local", "test")
+@Profile("local", "test", "shared-internal")
 @ConditionalOnProperty(name = ["ritomer.missions.enabled"], havingValue = "true")
 @RequestMapping("/api/closing-folders/{folder}/accounts/{account}/missions")
 class AgentMissionController(private val service: AgentMissionService) {

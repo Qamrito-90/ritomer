@@ -37,6 +37,8 @@ logging:
     org.apache.hc: WARN
     reactor.netty: WARN
 ritomer:
+  missions:
+    enabled: ${RITOMER_M5_SHARED_MISSIONS_ENABLED:false}
   workpapers:
     documents:
       storage:

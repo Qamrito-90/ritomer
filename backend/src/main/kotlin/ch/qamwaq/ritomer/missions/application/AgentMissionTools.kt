@@ -4,10 +4,11 @@ import ch.qamwaq.ritomer.mapping.access.*
 import ch.qamwaq.ritomer.missions.domain.*
 
 /** Closed, typed read registry for the single local goal. The same reads supply decision preconditions. */
-class AgentMissionTools(private val mapping: MappingMissionAccess) {
+class AgentMissionTools(private val mapping: MappingMissionAccess,
+  private val assignmentFolders: MissionAssignmentFolders = MissionAssignmentFolders.historical) {
   fun account(s: MissionScope) = mapping.freeAccount(s.tenantId, s.folderId, s.accountCode)
   fun catalog(s: MissionScope) = mapping.catalog().takeIf { it.candidates.size == 24 &&
-    (s.folderId != M4_SYNTHETIC_FOLDER || (it.version == 2 && it.hash == M4_TAXONOMY_HASH)) }
+    (!assignmentFolders.contains(s.tenantId, s.folderId) || (it.version == 2 && it.hash == M4_TAXONOMY_HASH)) }
   fun proposal(s: MissionScope, a: MissionAccount, c: MissionCatalog, target: String) = mapping.proposal(s.folderId, a, c, target)
   fun current(s: MissionScope, a: MissionAccount, c: MissionCatalog) = account(s) == a && catalog(s) == c
   fun current(s: MissionScope, p: Proposal, catalog: MissionCatalog): Boolean {

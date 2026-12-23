@@ -59,17 +59,6 @@ class OpenAiMappingSuggestionAdapter(
     MappingInferenceSource.SIMULATOR -> "http://127.0.0.1:$port/v1"
   }
   private val mapper = trialJson
-  private val prompt = pinnedText("mapping-suggestion-system-v1.md", PROMPT_SHA)
-  private val format = run {
-    val schema = ResponseFormatJsonSchema.JsonSchema.Schema.builder()
-    mapper.readTree(pinnedText("mapping-provider-output-v1.schema.json", SCHEMA_SHA)).properties().forEach { (key, node) ->
-      schema.putAdditionalProperty(key, JsonValue.from(mapper.convertValue(node, Any::class.java)))
-    }
-    ResponseFormatJsonSchema.builder().jsonSchema(
-      ResponseFormatJsonSchema.JsonSchema.builder().name("mapping_provider_v1").strict(true).schema(schema.build()).build()
-    ).build()
-  }
-
   init {
     require(realDestination != MappingInferenceSource.SIMULATOR) { "Select an OpenAI destination for real inference." }
     require(port in 1..65535) { "A local simulator port is required." }
@@ -112,9 +101,7 @@ class OpenAiMappingSuggestionAdapter(
     val grant = trial.readGrant() ?: return unavailable
     if (grant.missionOnly != (binding != null) || (binding != null &&
         (source != MappingInferenceSource.SIMULATOR || grant.id != binding.trialId || grant.requestSha256 != binding.requestSha256))) return unavailable
-    val params = ChatCompletionCreateParams.builder().model(MODEL).store(false).maxCompletionTokens(MAX_OUTPUT_TOKENS)
-      .serviceTier(ChatCompletionCreateParams.ServiceTier.DEFAULT)
-      .addSystemMessage(prompt).addUserMessage(mapper.writeValueAsString(input)).responseFormat(format).build()
+    val params = MappingWire.params(input)
     var wireHash: String? = null
     var wireBytes = 0
     var responseIdHash: String? = null
@@ -191,7 +178,7 @@ class OpenAiMappingSuggestionAdapter(
         if (!choices.isArray || choices.size() != 1 ||
           choice.path("finish_reason").textValue() != "stop" || message.hasNonNull("refusal") ||
           message.path("role").textValue() != "assistant") MappingInferenceResult.Invalid
-        else decode(message.path("content").textValue() ?: throw BadResponse(), input)
+        else MappingWire.decode(message.path("content").textValue() ?: throw BadResponse(), input)
       }
     } catch (error: Exception) {
       val causes = generateSequence<Throwable>(error) { it.cause }.toList()
@@ -240,7 +227,26 @@ class OpenAiMappingSuggestionAdapter(
     }
   }
 
-  private fun decode(content: String, input: MappingInferenceInput): MappingInferenceResult {
+}
+
+internal object MappingWire {
+  private val mapper = trialJson
+  private val prompt = pinnedText("mapping-suggestion-system-v1.md", PROMPT_SHA)
+  private val format = run {
+    val schema = ResponseFormatJsonSchema.JsonSchema.Schema.builder()
+    mapper.readTree(pinnedText("mapping-provider-output-v1.schema.json", SCHEMA_SHA)).properties().forEach { (key, node) ->
+      schema.putAdditionalProperty(key, JsonValue.from(mapper.convertValue(node, Any::class.java)))
+    }
+    ResponseFormatJsonSchema.builder().jsonSchema(
+      ResponseFormatJsonSchema.JsonSchema.builder().name("mapping_provider_v1").strict(true).schema(schema.build()).build()
+    ).build()
+  }
+
+  fun params(input: MappingInferenceInput) = ChatCompletionCreateParams.builder().model(MODEL).store(false).maxCompletionTokens(MAX_OUTPUT_TOKENS)
+      .serviceTier(ChatCompletionCreateParams.ServiceTier.DEFAULT)
+      .addSystemMessage(prompt).addUserMessage(mapper.writeValueAsString(input)).responseFormat(format).build()
+
+  fun decode(content: String, input: MappingInferenceInput): MappingInferenceResult {
     val root = mapper.readTree(content) ?: return MappingInferenceResult.Invalid
     if (root.fieldNames().asSequence().toSet() != setOf("result")) return MappingInferenceResult.Invalid
     val row = root.path("result")
@@ -266,7 +272,7 @@ class OpenAiMappingSuggestionAdapter(
     }
   }
 
-  private fun pinnedText(name: String, sha: String): String {
+  fun pinnedText(name: String, sha: String): String {
     val text = ClassPathResource("ai/$name").inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }.replace("\r\n", "\n")
     require(digest(text.toByteArray(Charsets.UTF_8)) == sha) {
       "Pinned local inference resource changed: $name"

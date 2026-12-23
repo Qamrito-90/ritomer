@@ -12,6 +12,16 @@ const result = { mission: { id, scope: { tenantId: tenant.tenantId, folderId: fo
   maxReads: 2, reads: 0, maxAttempts: 1, attempts: 0, externalBudgetUsd: 0, externalSpentUsd: 0 },
 history: [{ revision: 1, at, action: "STARTED", actorId }] };
 afterEach(() => vi.unstubAllGlobals());
+it("reads assignment mode for either registered folder and preserves HTTP denial", async () => {
+  for (const folderId of [id, actorId]) {
+    const wire = { ...result, mission: { ...result.mission, decisionMode: "ASSIGNMENT", scope: { ...result.mission.scope, folderId } } };
+    const [view] = await listMissions(tenant, folderId, "1000", async () => Response.json([wire]));
+    expect(view.mission.decisionMode).toBe("ASSIGNMENT");
+  }
+  for (const status of [401, 403, 404, 503]) {
+    await expect(listMissions(tenant, folder, "1000", async () => new Response(null, { status }))).rejects.toMatchObject({ status });
+  }
+});
 it("reads become tenant-scoped GETs and commands pin the run and revision", async () => {
   const transport = vi.fn<Fetcher>(async (_url, options) => Response.json(options?.method === "GET" ? [result] : result));
   const [v] = await listMissions(tenant, folder, "1000", transport);

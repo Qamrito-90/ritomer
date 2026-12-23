@@ -45,6 +45,11 @@ class SharedCloudEnvironmentPostProcessor : EnvironmentPostProcessor, Ordered {
     validateEnabledSessionContract(env)
     absent("ritomer.security.jwt.hmac-secret")
     absent("RITOMER_SECURITY_JWT_HMAC_SECRET")
+    require((value("ritomer.missions.enabled") ?: "false") in setOf("true", "false"))
+    if (value("ritomer.missions.enabled") == "true") {
+      listOf("ritomer.closing-missions.enabled", "ritomer.journal.enabled", "ritomer.ai.mapping-local-inference.enabled",
+        "ritomer.ai.mapping-local-inference.real-enabled").forEach { require((value(it) ?: "false") == "false") }
+    }
     exact("spring.flyway.enabled", "false")
     exact("spring.sql.init.mode", "never")
     exact("server.forward-headers-strategy", "none")

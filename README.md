@@ -65,7 +65,9 @@ M3 est terminé dans le périmètre du dossier synthétique. Depuis la carte, le
 
 La PR 140 a livré l’espace de closing. Les 96 décisions UX ont été vérifiées sur données synthétiques avec M3 simulé. La spec 051 et sa matrice sont archivées. [Bilan de clôture UX96](specs/done/051-closing-workspace.md#bilan-de-clôture)
 
-La PR 142 a livré M4-P2 sur `main`. Depuis la fiche du compte, le comptable applique la proposition d’une mission, corrige sa cible ou rejette. Il retrouve ensuite sa décision et l’affectation courante. Le parcours a été qualifié sur six comptes synthétiques avec le simulateur local. La spec 052 est archivée, aucune spec n’est active et M5 reste à décider. [Bilan de 052](specs/done/052-m4-mapping-assistant.md#bilan-de-m4-p2)
+La PR 142 a livré M4-P2 sur `main`. Depuis la fiche du compte, le comptable applique la proposition d’une mission, corrige sa cible ou rejette. Il retrouve ensuite sa décision et l’affectation courante. Le parcours a été qualifié sur six comptes synthétiques avec le simulateur local. [Bilan de 052](specs/done/052-m4-mapping-assistant.md#bilan-de-m4-p2)
+
+Le 23 décembre 2026, la qualification Google de [M5.1](specs/done/053-shared-m4-decision.md) a été acceptée en non-production. Après remplacement de l’instance applicative et reconnexion, les deux comptables ont retrouvé leurs décisions et l’état des affectations dans leurs dossiers synthétiques respectifs. [M5 reste ouvert](docs/product/product-roadmap.md#m5--internal-alpha-hardening).
 
 ### IA, agent et MCP
 

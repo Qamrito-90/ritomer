@@ -25,7 +25,7 @@ import { deriveMappingSuggestionV2UserMessage, loadMappingSuggestionsV2ShellStat
 import type { ActiveTenant } from "../lib/api/me";
 import { isAgentMissionEnabled, isMappingLocalInferenceEnabled, isMappingSuggestionsV2LocalSimulationEnabled } from "../lib/local-feature-flags";
 import { captureSessionGuard } from "../lib/api/http";
-import { assignmentAccounts, assignmentFolder, listMissions, startMission, decideMission, missionOpen, type MissionAction, type MissionView } from "../lib/api/agent-missions";
+import { MissionHttpError, assignmentAccounts, assignmentFolder, listMissions, startMission, decideMission, missionOpen, type MissionAction, type MissionView } from "../lib/api/agent-missions";
 
 export type AiMappingSuggestionReviewTarget = {
   code: string;
@@ -38,6 +38,7 @@ const AssistanceAccount = createContext<string|null>(null);
 
 type AiMappingSuggestionsPanelProps = {
   accountCode?: string|null;
+  sharedMissions?: boolean;
   missionWritable?: boolean;
   onReadMissionMapping?: () => Promise<ManualMappingRefreshWarnings>;
   activeTenant: ActiveTenant;
@@ -148,6 +149,9 @@ export function AiMappingSuggestionsPanel(props: AiMappingSuggestionsPanelProps)
 
 function AssistanceSource(props: AiMappingSuggestionsPanelProps) {
   const historicalFolder = props.closingFolderId === "00480000-0000-4000-8000-000000000004";
+  if (props.sharedMissions && props.accountCode && assignmentAccounts.some(code => code === props.accountCode)) {
+    return <AgentMissionPanel key={props.activeTenant.tenantId + props.closingFolderId + props.accountCode} {...props} account={props.accountCode} />;
+  }
   if (isAgentMissionEnabled() && (historicalFolder || props.closingFolderId === assignmentFolder)) {
     const account = props.accountCode ?? (historicalFolder ? "1000" : null);
     if (!account || !(historicalFolder ? account === "1000" : assignmentAccounts.some(code => code === account))) {
@@ -193,9 +197,9 @@ function missionEventLabel(action: string) {
   }
   return eventLabels[action] ?? action;
 }
-function AgentMissionPanel({ activeTenant, closingFolderId, account, selectableTargets = [], missionWritable = true,
-  onReadMissionMapping }: AiMappingSuggestionsPanelProps & { account: string }) {
-  const assignment = closingFolderId === assignmentFolder;
+function AgentMissionPanel(props: AiMappingSuggestionsPanelProps & { account: string }) {
+  const { activeTenant, closingFolderId, account, selectableTargets = [], missionWritable = true, sharedMissions, onReadMissionMapping } = props;
+  const [outsideScope, setOutsideScope] = useState(false);
   const [corrections, setCorrections] = useState<Record<string, string>>({});
   const verifyMapping = useRef(onReadMissionMapping);
   verifyMapping.current = onReadMissionMapping;
@@ -231,7 +235,7 @@ function AgentMissionPanel({ activeTenant, closingFolderId, account, selectableT
         if (!afterCommand && !reconciling.current && (startLock.current || decisionLock.current)) return;
         if(pendingMission.current && data.some(v=>v.mission.id===pendingMission.current))pendingMission.current=null;
         const applied = data.filter(v => v.mission.status === "APPLIED" && !confirmed.current.has(v.mission.id));
-        if (assignment && applied.length > 0 && verifyMapping.current) {
+        if (applied.length > 0 && verifyMapping.current) {
           const warnings = await verifyMapping.current();
           if (Object.values(warnings).some(Boolean)) throw new Error("mapping_read");
           if (outdated()) return;
@@ -248,8 +252,9 @@ function AgentMissionPanel({ activeTenant, closingFolderId, account, selectableT
         else { submitted.current = null; setError(""); }
         setReady(true);
         if (startLock.current || data.some(missionOpen)) timer = window.setTimeout(() => void refresh(), 1000);
-      } catch {
+      } catch (failure) {
         if (!cancelled && !outdated()) {
+          if (sharedMissions && failure instanceof MissionHttpError && failure.status === 404) setOutsideScope(true);
           setReady(false);
           setViews([]);
           setError("Suivi indisponible. Actualisez le suivi pour relire la mission.");
@@ -262,7 +267,7 @@ function AgentMissionPanel({ activeTenant, closingFolderId, account, selectableT
     };
     void refresh();
     return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [activeTenant, closingFolderId, account, assignment, pendingMission, reload]);
+  }, [activeTenant, closingFolderId, account, sharedMissions, pendingMission, reload]);
 
   async function act(v?: MissionView, action?: MissionAction, targetCode?: string) {
     const lock = v ? decisionLock : startLock;
@@ -285,7 +290,7 @@ function AgentMissionPanel({ activeTenant, closingFolderId, account, selectableT
     } catch {
       if (mounted.current && current()) setError("La demande n’a pas été confirmée. Vérifiez le dernier état de la mission.");
     } finally {
-      if (current() && (mounted.current || (assignment && (action === "ACCEPT" || action === "CORRECT")))) {
+      if (current() && (mounted.current || (v?.mission.decisionMode === "ASSIGNMENT" && (action === "ACCEPT" || action === "CORRECT")))) {
         reconciling.current = true;
         if (mounted.current) setReady(false);
         // The dossier still needs the committed decision if its account sheet was closed during POST.
@@ -293,6 +298,7 @@ function AgentMissionPanel({ activeTenant, closingFolderId, account, selectableT
       }
     }
   }
+  if (outsideScope) return <AiMappingSuggestionsV1Panel {...props} />;
   const blocked = !missionWritable || !ready || starting || deciding;
   return <section className="grid gap-3 rounded-lg border p-4" aria-label={`Mission pour le compte ${account}`}>
     <h4 className="text-lg font-semibold">Préparer une proposition pour le compte {account}</h4>

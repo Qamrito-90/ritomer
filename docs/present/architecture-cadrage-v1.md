@@ -33,7 +33,7 @@ M4-P2, livré sur `main`, raccorde les missions à la commande déterministe du 
 - M1.1B ne livre aucun frontend ou coordinator navigateur, aucun OIDC reel ou environnement partage et aucune session distribuee. Il n'ajoute ni dependance, ni migration, ni provisioning.
 - Ce cadrage ne constitue aucune autorisation. Les etats de review, delivery, merge, decision owner et autorisation vivent uniquement dans les Evidence Packs, la pull request et les records specialises.
 - M2 utilise le SDK Java officiel OpenAI derrière le port interne du backend. 049 est livrée sur le périmètre synthétique qualifié, avec accès réel désactivé par défaut. [Bilan de M2](../product/v1-plan.md#bilan-de-m2)
-- Le module `missions` livré par M3 conserve dans PostgreSQL le journal et la décision humaine. La mission journalise deux lectures versionnées. La première vérifie le compte libre du tenant et du dossier autorisés. La seconde lit le catalogue des rubriques admissibles. La migration V12 est réservée à la base jetable de démonstration. La campagne synthétique a vérifié V1 à V12 dans le même historique Flyway et la persistance après redémarrage. [Bilan de M3](../product/v1-plan.md#bilan-de-m3)
+- Le module `missions` livré par M3 conserve dans PostgreSQL le journal et la décision humaine. La mission journalise deux lectures versionnées. La première vérifie le compte libre du tenant et du dossier autorisés. La seconde lit le catalogue des rubriques admissibles. La campagne M3 sur base jetable a vérifié V1 à V12 dans le même historique Flyway et la persistance après redémarrage. [Bilan de M3](../product/v1-plan.md#bilan-de-m3)
 - Les artefacts `030d` et `042` restent historiques ou en backlog. M2 a suivi les specs 048 et 049.
 - `workpapers` reste le module proprietaire pour la justification, les documents et leur verification reviewer ; `011` et `012` n'introduisent pas de module transverse `documents`.
 - Le binaire documentaire est stocke en object storage prive ; le download V1 reste backend-only sans signed URL publique.
@@ -43,6 +43,8 @@ M4-P2, livré sur `main`, raccorde les missions à la commande déterministe du 
 - Le profil local canonique active la session, avec un Vite 127.0.0.1:5173 et un backend 127.0.0.1:8080, sans bearer navigateur. Le bootstrap D installe la projection fermee et la garde commune avant refresh/Flyway ; son runtime selectionne exclut JUnit, fixtures et ressources de test. Le rail sequentiel supervise les processus, les delais, la quarantaine et la reprise cleanup-only. Le kernel general reste default-off ; application-dev reste separe. L'OIDC partage et la session distribuee relevent de M1.2.
 
 ## Environnement partagé qualifié en non-production
+
+La migration de [M5.1](../../specs/done/053-shared-m4-decision.md) reprend les migrations V1 à V28, dont V12. V29 limite les missions partagées à deux dossiers enregistrés, un par entreprise. Une connexion PostgreSQL dédiée garde le verrou de la mission pendant les transactions métier. Après perte du verrou, la relève relit l’état durable. Si la tentative a été consommée sans résultat enregistré, la mission passe à `UNKNOWN_RESULT` sans réémission. [Contrat de persistance](../../contracts/db/agent-missions-v1.md)
 
 Le complément Cloud M1.2 utilise une image serveur/opérateur commune,
 Cloud Build régional depuis les sources et JRE non-root, sans Docker local.

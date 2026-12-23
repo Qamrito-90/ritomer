@@ -35,6 +35,7 @@ data class SimulationGrant(val trialId: java.util.UUID, val requestSha256: Strin
 enum class SimulationEvidence { UNUSED, CONSUMED, RECEIPT, UNCERTAIN }
 
 interface MissionSimulationAccess {
+  fun grantFor(input: MappingInferenceInput): SimulationGrant? = currentGrant()
   fun currentGrant(): SimulationGrant?
   fun inspect(grant: SimulationGrant): SimulationEvidence
   fun simulate(input: MappingInferenceInput, grant: SimulationGrant, dispatch: (() -> Boolean) -> Boolean): MappingInferenceAttempt

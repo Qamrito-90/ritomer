@@ -1391,6 +1391,7 @@ function ClosingFolderRoute({ meState, sessionActions }: {
               }}><summary>Assistance{assistanceAccount ? " · compte " + assistanceAccount : ""}</summary>
               <AiMappingSuggestionsPanel
                 accountCode={assistanceAccount}
+                sharedMissions={meState.workspaceCapabilities?.includes("M4_SHARED_MISSIONS") && state.effectiveRoles?.includes("ACCOUNTANT")}
                 missionWritable={state.effectiveRoles?.includes("ACCOUNTANT") === true && state.closingFolder.status === "DRAFT"}
                 onReadMissionMapping={readMissionMapping}
                 activeTenant={state.activeTenant}

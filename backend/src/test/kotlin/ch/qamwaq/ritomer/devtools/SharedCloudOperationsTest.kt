@@ -44,7 +44,7 @@ class SharedCloudOperationsTest {
       "CLOUD_RUN_TASK_INDEX" to "0", "CLOUD_RUN_TASK_ATTEMPT" to "0",
       "RITOMER_M12_HOST" to "synthetic.europe-west6.sql.goog", "RITOMER_M12_PRIVATE_IP" to "10.50.0.2",
       "RITOMER_M12_CA_PATH" to ca.toString(), "RITOMER_M12_DB_PASSWORD" to privateValue,
-      "RITOMER_M12_DB_USER" to when(mode) { "bootstrap" -> "ritomer_m12_bootstrap"; "probe" -> "ritomer_m12_runtime_login"; else -> "ritomer_m12_migrator_login" },
+      "RITOMER_M12_DB_USER" to when(mode) { "bootstrap" -> "ritomer_m12_bootstrap"; "probe", "m5-probe" -> "ritomer_m12_runtime_login"; else -> "ritomer_m12_migrator_login" },
       "RITOMER_M12_DEADLINE_UTC" to Instant.now().plusSeconds(120).toString()
     ).apply {
       if (mode in setOf("bind", "revoke")) put("RITOMER_M12_ACTOR", "A")
@@ -58,6 +58,25 @@ class SharedCloudOperationsTest {
         put("RITOMER_M12_RESET_BINDING_A", "11111111-1111-4111-8111-111111111111")
         put("RITOMER_M12_RESET_BINDING_B", "22222222-2222-4222-8222-222222222222")
       }
+    }
+  }
+
+  @Test
+  fun `M5 migration manifest and grants are explicit and registration requires distinct folders`() {
+    val cfg = SharedCloudOperations.Configuration.read("m5-migrate", environment("m5-migrate"))
+    val locations = SharedCloudOperations.migration(cfg) { error("offline") }.configuration.locations.map { it.descriptor }
+    assertThat(locations).contains("classpath:db/migration", "classpath:db/m4-local", "classpath:db/m5-internal")
+    assertThat(SharedCloudOperations.m5Grants["agent_mission_event"]).isEqualTo("SELECT, INSERT")
+    assertThat(SharedCloudOperations.m5Grants["m5_mission_folder"]).isEqualTo("SELECT")
+    assertThat(SharedCloudOperations.m5Grants["document_series"]).isEqualTo("INSERT")
+    val entries = environment("m5-register").apply {
+      put("RITOMER_M5_FOLDER_A", UUID.randomUUID().toString())
+      put("RITOMER_M5_FOLDER_B", getValue("RITOMER_M5_FOLDER_A"))
+    }
+    assertThatThrownBy { SharedCloudOperations.Configuration.read("m5-register", entries) }.isInstanceOf(RuntimeException::class.java)
+    for (historic in listOf(ch.qamwaq.ritomer.mapping.access.M2_SYNTHETIC_FOLDER, ch.qamwaq.ritomer.mapping.access.M4_SYNTHETIC_FOLDER)) {
+      entries["RITOMER_M5_FOLDER_B"] = historic.toString()
+      assertThatThrownBy { SharedCloudOperations.Configuration.read("m5-register", entries) }.isInstanceOf(RuntimeException::class.java)
     }
   }
 
@@ -271,13 +290,18 @@ class SharedCloudOperationsTest {
 
   @Test
   fun `runtime probe requires actual permission refusals and no Flyway history privilege`() {
+    for (fault in listOf("", "view-grant", "sequence-grant", "extra-table")) {
+      val fixture = Fixture("m5-probe", fault)
+      val result = SharedCloudOperations.run(arrayOf("m5-probe"), environment("m5-probe"), tlsProbe = {}) { fixture.connection }
+      assertThat(result.second).describedAs("M5 ACL " + fault).isEqualTo(if (fault.isEmpty()) "PASS" else "OPERATION_FAILED")
+    }
     val valid = Fixture("probe")
     var tlsChecks = 0
     assertThat(SharedCloudOperations.run(arrayOf("probe"), environment("probe"), tlsProbe = { tlsChecks++ }) { valid.connection }.second).isEqualTo("PASS")
     assertThat(tlsChecks).isEqualTo(1)
     assertThat(valid.rollbacks).isEqualTo(6)
     assertThat(valid.closed).isTrue()
-    for (fault in listOf("history-write", "wrong-sqlstate", "ddl-allowed")) {
+    for (fault in listOf("history-write", "wrong-sqlstate", "ddl-allowed", "extra-table")) {
       val fixture = Fixture("probe", fault)
       assertThat(SharedCloudOperations.run(arrayOf("probe"), environment("probe")) { fixture.connection }.second)
         .describedAs(fault).isEqualTo("OPERATION_FAILED")
@@ -424,7 +448,7 @@ class SharedCloudOperationsTest {
     var commits = 0
     var rollbacks = 0
     var afterTarget: () -> Unit = {}
-    private var currentRole = when(mode) { "bootstrap" -> "ritomer_m12_bootstrap"; "probe" -> "ritomer_m12_runtime_login"; else -> "ritomer_m12_migrator_login" }
+    private var currentRole = when(mode) { "bootstrap" -> "ritomer_m12_bootstrap"; "probe", "m5-probe" -> "ritomer_m12_runtime_login"; else -> "ritomer_m12_migrator_login" }
     private var generation = "11111111-1111-4111-8111-111111111111"
     private val resetDeletedActors = mutableSetOf<Any?>()
     private var resetDeletedSessions = 0
@@ -459,7 +483,7 @@ class SharedCloudOperationsTest {
             if(fault=="reset-second-delete" && resetDeletedActors.isNotEmpty()) throw SQLException("PRIVATE_ERROR")
             resetDeletedActors += bound[3]
           }
-          if (mode == "probe" && (sql.startsWith("CREATE") || sql.startsWith("UPDATE") || sql.startsWith("DELETE") || sql == "SET ROLE ritomer_m12_migrator")) {
+          if (mode in setOf("probe", "m5-probe") && (sql.startsWith("CREATE") || sql.startsWith("UPDATE") || sql.startsWith("DELETE") || sql == "SET ROLE ritomer_m12_migrator")) {
             if (fault != "ddl-allowed") throw SQLException("PRIVATE_ERROR", if (fault == "wrong-sqlstate") "42601" else "42501")
           }
           if (sql == "SET ROLE ritomer_m12_migrator") currentRole = "ritomer_m12_migrator"
@@ -470,6 +494,9 @@ class SharedCloudOperationsTest {
         else -> null
       } }
     }
+    private val m5 get() = mode == "m5-probe"
+    private val expectedGrants get() = if (m5) SharedCloudOperations.m5Grants else SharedCloudOperations.runtimeGrants
+
     private fun query(sql: String, bound: List<Any?> = emptyList()): List<List<Any?>> {
       queried += sql
       return when {
@@ -489,7 +516,7 @@ class SharedCloudOperationsTest {
         listOf(listOf(if((fault=="reset-generation" && sql.contains("WHERE id=?")) || bound.singleOrNull() in resetDeletedActors || absentB && bound.singleOrNull()==DemoSeedLocalDataset.admin046bActor.userId) "0" else "1"))
       sql.startsWith("SELECT current_database()") -> listOf(listOf(
         if (fault == "database") "other" else if (mode == "bootstrap") "postgres" else "ritomer_m12",
-        if (fault == "user") "other" else when(mode) { "bootstrap" -> "ritomer_m12_bootstrap"; "probe" -> "ritomer_m12_runtime_login"; else -> "ritomer_m12_migrator_login" },
+        if (fault == "user") "other" else when(mode) { "bootstrap" -> "ritomer_m12_bootstrap"; "probe", "m5-probe" -> "ritomer_m12_runtime_login"; else -> "ritomer_m12_migrator_login" },
         currentRole, when {
           fault == "address" -> "10.50.0.3"
           fault == "address-null" -> null
@@ -505,14 +532,19 @@ class SharedCloudOperationsTest {
       sql.startsWith("SELECT has_table_privilege") -> {
         val parts = Regex("'public\\.([^']+)', '([^']+)'").find(sql)!!.groupValues
         val allowed = if (parts[1] == "flyway_schema_history") fault == "history-write" && parts[2] == "UPDATE"
-          else parts[2] in SharedCloudOperations.runtimeGrants.getValue(parts[1]).split(", ")
+          else if (parts[1] == "document_current_linked") fault == "view-grant" && parts[2] == "SELECT"
+          else parts[2] in expectedGrants.getValue(parts[1]).split(", ")
         listOf(listOf(allowed.toString()))
       }
       sql.startsWith("SELECT id::text FROM oidc_identity_binding") -> listOf(listOf(generation))
       sql.contains("FROM pg_auth_members") -> listOf(listOf(if (sql.contains("rolname=?") && !sql.contains("JOIN")) "0" else if (fault == "membership") "2" else "1"))
       sql.startsWith("SELECT version, success") -> (1..11).map { listOf(it.toString(), true) }
-      sql.startsWith("SELECT tablename, tableowner") -> (SharedCloudOperations.runtimeGrants.keys + "flyway_schema_history").map { listOf(it, "ritomer_m12_migrator") }
-      sql.startsWith("SELECT count(*)") -> listOf(listOf(if (fault == "existing" && sql.contains("pg_roles")) "1" else "0"))
+      sql.startsWith("SELECT tablename, tableowner") -> (expectedGrants.keys + "flyway_schema_history" +
+        if (fault == "extra-table") setOf("unexpected_mission_table") else emptySet()).map { listOf(it, "ritomer_m12_migrator") }
+      sql.startsWith("SELECT coalesce(string_agg(viewname") -> listOf(listOf(if (m5) "document_current_linked" else ""))
+      sql.startsWith("SELECT pg_get_serial_sequence") -> listOf(listOf("public.workpaper_basis_record_record_no_seq"))
+      sql.startsWith("SELECT has_sequence_privilege") -> listOf(listOf((fault == "sequence-grant").toString()))
+      sql.startsWith("SELECT count(*)") -> listOf(listOf(if ((fault == "existing" && sql.contains("pg_roles")) || (m5 && sql.contains("relkind='S'"))) "1" else "0"))
       else -> error("UNEXPECTED_QUERY")
       }
     }
