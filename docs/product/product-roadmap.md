@@ -112,7 +112,7 @@ Le chemin critique produit s'arrête à l'alpha interne stable M5. M6 reste hors
 
 ### M5 — Internal Alpha Hardening
 
-**M5 en cours.** La [spec 053 archivée](../../specs/done/053-shared-m4-decision.md) établit la persistance des décisions après relève et reconnexion Google sur deux entreprises synthétiques. La qualification de M5.1 du 23 décembre 2026 laisse ouverts les critères de répétabilité, d’isolation et de résilience de l’alpha interne.
+**Alpha interne qualifiée le 29 décembre 2026 sur deux entreprises synthétiques.** La [spec 053](../../specs/done/053-shared-m4-decision.md) établit la persistance des décisions après relève et reconnexion. La [spec 054](../../specs/done/054-internal-alpha-hardening.md) complète la qualification par la répétabilité, l’isolation et la reprise. La panne du simulateur a été testée localement. Sur Google, le repli a changé la configuration à image constante.
 
 - **Outcome :** l'alpha authentifiée est partagée en interne, stable, surveillée, récupérable et répétable sans session de debug.
 - **Démo de sortie :** dix runs synthétiques consécutifs sur deux tenants/deux rôles, pannes provider, session expiry, rollback, restore et trois parcours owner de session fraîche.

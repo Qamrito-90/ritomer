@@ -2,7 +2,7 @@
 
 ## État courant
 
-Pour les missions partagées sur V29, voir [M5.1 en non-production](#m51-en-non-production). Les résultats de B39 ci-dessous concernent le socle M1.2.
+Pour V29, voir [les acquis M5.1](#m51-en-non-production) et [la qualification 054](#qualification-054). Les résultats de B39 ci-dessous concernent le socle M1.2.
 
 Le 26 novembre 2026, la campagne B39 a satisfait le contrat `BROWSER_UI` dans l’environnement partagé de non-production. Ritomer a admis A, B puis A reconnecté avec Google. Les deux lectures de collecte à 60 secondes d’intervalle ont corrélé les mêmes 37 opérations. Pour A et B, le profil, la pièce et l’export ont chacun été servis par deux instances d’une même révision. Les quatre lectures hors tenant ont reçu HTTP 404.
 
@@ -371,6 +371,51 @@ autorisations ne sont pas des instructions actives et ne sont pas à recharger
 comme prérequis de chaque exécution. Les critères et contrôles actuels ci-dessus
 restent obligatoires. Les contrats applicables restent les références pour leurs
 domaines respectifs.
+
+## Qualification 054
+
+**[Qualification du 29 décembre 2026](../specs/done/054-internal-alpha-hardening.md) terminée.** Au dernier contrôle à 09 h 51 en Suisse, service au repos en génération 249, Job neutre sans tâche active, copie V29 supprimée et source protégée à l’arrêt. Les [obligations de rétention](#rétention-et-retrait) subsistent. Le départ est consommé. Toute nouvelle exécution exige un accord distinct.
+
+DEV tient le journal privé, contrôle les cibles et assure la cessation. Le Reviewer examine les octets et les preuves. Le CPO examine la portée et les risques. Luis réserve le service et le Job, décide des droits, du coût et du retrait, choisit personnellement ses comptes et réalise les gestes métier. Un changement des octets, des commandes, des conditions ou de l’environnement invalide les accords correspondants.
+
+### Avant le premier geste
+
+- Vérifier au repos l’image, les preuves de 340e, les deux stocks privés, les exclusions de journaux, les droits et la capacité de retrait. La copie V11 historique ne démontre pas la récupération de décisions V29. Conserver la source protégée en `NEVER`, la sauvegarde finale à la demande et les archives. La date du [retrait](#rétention-et-retrait) reste inchangée.
+- Utiliser `restoreBackup` une seule fois vers le nom absent `ritomer-m52-054-restore` dans le même projet non productif à Zurich. Recouper opération, heure de création, identité physique, labels, version et protection. Aucune substitution par l’ancienne adresse ou le DNS de la source. VPC privé seul, règle de sortie dédiée /32 TCP 5432 et, si nécessaire, enregistrement A privé. Contrôler le CA régional, le SAN et `verify-full` côté clients.
+- Employer le Job existant avec l’opérateur dédié et le JAR historique. Vérifier la cible dès la configuration, les OID, les rôles et les versions de secrets. Aucun import, migration ou nouvel appariement. Rapprocher les sept tables et les historiques de 9938 avant de réactiver les trois générations de liaison inactives sur la copie. Une identité étrangère, un effet incertain ou une donnée inattendue interrompt les parcours.
+
+### Série et exercice
+
+Pour 054, le conducteur annonce l’intervention imminente, puis signale le geste par un son et un bandeau Windows sans saisie. L’agent garde la sortie du conducteur sous surveillance et relaie immédiatement chaque ligne `RITOMER |` dans Codex, y compris le rappel à 45 secondes de la limite si le reçu manque encore. Indiquer le profil, l’action et l’heure suisse. Ne jamais redemander un geste déjà fait. Pendant la campagne, surveiller aussi le reçu local `parcours-primaire.json`. Dès un arrêt pour fenêtre inaccessible, prévenir Luis dans Codex avec le profil concerné et la consigne de ne rien relancer, sans attendre la fin de la cessation.
+
+Ouvrir chaque période par un préavis dans Codex. La première regroupe R1, A1 et B1. Au signal **Ouvrir Ritomer maintenant**, cliquer une fois sous trois minutes. Attendre **GO — Se connecter avec Google maintenant** pour choisir le compte indiqué sous cinq minutes. Garder les fenêtres ouvertes. L’agent confirme chaque reçu sans demander de réponse. Après B1, libérer Luis jusqu’au second préavis pour A2 (même compte que A1) puis 1100. Ne lancer aucune mission à la main.
+
+Les deux premiers parcours personnels en session fraîche sont ceux de la campagne du 27 décembre 2026 ouverte à 15 h 32, A1 puis B1 sur 1098. Conserver les reçus 017/018 et 020/021 comme preuves de gestes uniquement. L’identifiant supplémentaire du ticket 043 a interrompu cette série. Repartir de zéro sur une copie neuve. Pour chaque lancement automatique, comparer d’abord la liste ordonnée du compte à l’historique attendu, puis imposer un UUID neuf et le retrouver au lancement et à la relecture.
+
+R0 désigne la révision suffixée `r1` avec les missions désactivées, R1 celle suffixée `r2` avec les missions activées. Le profil réviseur R1 est une fenêtre distincte de ces noms de révision. Les deux révisions utilisent le même digest et la même V29. Chaque révision reçoit un canari et deux connexions avec fenêtres personnelles de cinq minutes disjointes, soit 4 + 20 + 20 événements. Refuser toute saturation au 64e événement, trou de séquence ou échéance dépassée. Ne jamais automatiser le choix Google. Admettre le réviseur et A1 sur R0, puis B1 et plus tard A2 sur R1. Garder A1 hors du premier plan pendant son inactivité.
+
+| Rang automatisé | Profil | Compte |
+| --- | --- | --- |
+| 1, 2 | A1 puis B1 | 1098 |
+| 3, 4 | A1 puis B1 | 1099 |
+| 5, 6 | A1 puis B1 | 1098 |
+| 7, 8 | A1 puis B1 | 1099 |
+| 9 | B1 | 1098 |
+| 10 | A2 après expiration de A1 | 1099 |
+
+Sur les deux dossiers, 1098 présente une cible ambiguë et 1099 manque de justificatif. Ces abstentions exercent la chaîne complète jusqu’au refus de proposer. Pour les décisions positives et négatives, réutiliser et relire la correction de A/1000 et le rejet de B/2000 acquis en 053. La série mesure la répétabilité sur ce corpus synthétique. Elle ne mesure ni l’exactitude sur des dossiers réels ni dix validations humaines.
+
+Avant B1, le pilote tente de réduire le portefeuille A1 identifié dans le processus Chrome du témoin. Le laisser en arrière-plan. Un retour au premier plan peut relancer le bootstrap et renouveler la session ou recevoir son expiration. Après les deux premières missions, vérifier les refus croisés, le sélecteur étranger et le rôle du réviseur. Après la septième, attendre 1 810 secondes sans solliciter A1. Maintenir B1. Le témoin A1 doit recevoir sur `/api/me` un 401 `SESSION_EXPIRED` puis un 401 `AUTHENTICATION_REQUIRED` dans cet ordre. Un reçu incomplet ou ambigu interrompt la série. Vérifier la continuité avec A2. Ne jamais rejouer une intention incertaine.
+
+Rapprocher les sondes, les journaux natifs et les compteurs Cloud Monitoring. La panne après consommation est un test local. Sur Google, horodater l’exercice, ramener 100 % du trafic à R0 sous contrôle de génération, vérifier les refus sur A2 et B1.
+
+Au signal, Luis effectue son troisième parcours personnel en session fraîche A2 sous trois minutes. Recharger le portefeuille → dossier -A → Mapping → Rechercher un compte → 1100 Clients → Rechercher une rubrique → Trade receivables → Cible → BS.ASSET.TRADE_RECEIVABLES → Affecter une fois. Relire l’affectation avant de repasser à 100 % sur R1 et de lancer automatiquement la onzième mission sur A/1098 hors série. Contrôler l’audit de la saisie, les 55 événements et leurs audits, les décisions précédentes et l’absence de tout autre écart. Ce retour arrière porte sur la configuration. Il ne prouve ni un retour de version applicative, ni un retour de schéma, ni une panne réelle du fournisseur.
+
+### Arrêt normal ou incident
+
+Fermer les profils. Ramener le service à son état initial, vérifier le Job neutre et sans tâche, révoquer les trois liaisons activées, attendre l’expiration et vérifier la purge sous verrou. Retirer les comptes temporaires par identité, désactiver les versions et restituer les politiques IAM. Retirer uniquement les objets réseau attribués. Arrêter la copie puis, sur accord explicite, retirer sa protection et supprimer cette seule copie sans sauvegarde finale après contrôle de son identité et de l’absence de sauvegarde résiduelle. Relire deux fois le repos et les protections de la source.
+
+Une intention enregistrée interdit un nouvel envoi. Après interruption, seule la reprise de cessation liée au même dossier privé peut rapprocher les reçus et terminer les retraits attribuables. Une réponse absente, une mutation concurrente ou un retrait non prouvé interdit de déclarer le repos. Consigner la cause primaire et les retraits encore ouverts séparément. Alerter le CPO en cas de coût ou d’exposition résiduelle. Ne jamais élargir les droits ou désactiver les protections de la source pour finir.
 
 ## M5.1 en non-production
 

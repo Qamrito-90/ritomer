@@ -14,8 +14,8 @@ M1_STATUS=DONE
 M2_STATUS=DONE_SYNTHETIC_SCOPE
 M3_STATUS=DONE_SYNTHETIC_SCOPE
 M4_STATUS=DONE_SYNTHETIC_SCOPE
-NEXT_MILESTONE=M5_INTERNAL_ALPHA_HARDENING
-M5_STATUS=IN_PROGRESS
+M5_STATUS=DONE_SYNTHETIC_SCOPE
+NEXT_MILESTONE=AUCUN
 CRITICAL_PATH=M0_TO_M5
 FIRST_AI_NATIVE_VERTICAL_SLICE=MAPPING_ASSISTANT_AGENT
 
@@ -30,6 +30,7 @@ SPEC_050=DONE
 SPEC_051=DONE
 SPEC_052=DONE
 SPEC_053=DONE
+SPEC_054=DONE
 M1_1A_SCOPE=BACKEND_AUTH_TENANT_FOUNDATION_WITH_CORRECTIVE_M8
 M1_1A_IMPLEMENTED=YES
 M1_1_FINAL_OUTCOME_DELIVERED=YES
@@ -88,7 +89,11 @@ La qualité des réponses d’un modèle réel sur le corpus et la validation pr
 
 ## Bilan de M5.1
 
-Le 23 décembre 2026, la qualification fonctionnelle et opérationnelle de la [spec 053](../../specs/done/053-shared-m4-decision.md) a été acceptée. Sur deux dossiers synthétiques, la correction et le rejet sont restés vérifiables après relève et reconnexion Google. Les cinq connexions se répartissent sur deux campagnes. La [sortie de M5](product-roadmap.md#m5--internal-alpha-hardening) exige encore une utilisation répétable et une exploitation résiliente.
+Le 23 décembre 2026, la qualification fonctionnelle et opérationnelle de la [spec 053](../../specs/done/053-shared-m4-decision.md) a été acceptée. Sur deux dossiers synthétiques, la correction et le rejet sont restés vérifiables après relève et reconnexion Google. Les cinq connexions se répartissent sur deux campagnes.
+
+## Bilan de M5.2
+
+Le 29 décembre 2026, la [spec 054](../../specs/done/054-internal-alpha-hardening.md) a achevé la [qualification de M5](product-roadmap.md#m5--internal-alpha-hardening) sur deux entreprises synthétiques. La restauration V29, dix missions consécutives, l’isolation, l’expiration de session, le repli manuel et la reprise ont été vérifiés. Les trois parcours personnels sont comptés séparément. Aucun jalon suivant n’est engagé.
 
 ## Outcome M1.1 local accompli — fondation de session
 

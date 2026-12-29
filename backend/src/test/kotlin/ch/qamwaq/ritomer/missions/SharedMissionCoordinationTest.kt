@@ -34,6 +34,7 @@ class SharedMissionCoordinationTest {
   private var afterReceipt: () -> Unit = {}
   private var duringProposal: () -> Unit = {}
   private var duringInvocation: () -> Unit = {}
+  private var simulatorResult: MappingInferenceResult = MappingInferenceResult.Suggestion("T1")
   private var sends = 0
   private class TestClock : Clock() {
     @Volatile var time = java.time.Instant.parse("2026-12-06T00:00:00Z")
@@ -101,7 +102,7 @@ class SharedMissionCoordinationTest {
       check(dispatch { true })
       sends++
       duringInvocation()
-      return MappingInferenceAttempt(MappingInferenceResult.Suggestion("T1"), MappingInferenceSource.SIMULATOR, grant.trialId)
+      return MappingInferenceAttempt(simulatorResult, MappingInferenceSource.SIMULATOR, grant.trialId)
     }
   }
   private fun actor(tenant: UUID, role: String = "ACCOUNTANT") = TenantAccessContext(UUID.randomUUID(),"synthetic",tenant,setOf(role))
@@ -129,10 +130,55 @@ class SharedMissionCoordinationTest {
     assertThat(applied.mission.receipt!!.appliedTarget).isEqualTo("T2")
     assertThat(rejected.mission.receipt!!.mappingId).isNull()
     assertThat(assignments.keys).containsExactly(tenantA to folderA)
-    assertThatThrownBy { service(b).get(folderA,"1000",id) }.isInstanceOf(ResponseStatusException::class.java)
+    fun notFound(read: () -> Any) {
+      assertThatThrownBy { read() }.isInstanceOfSatisfying(ResponseStatusException::class.java) {
+        assertThat(it.statusCode.value()).isEqualTo(404)
+      }
+    }
+    notFound { service(b).list(folderA,"1000") }
+    notFound { service(a).list(folderB,"1000") }
+    notFound { service(b).get(folderA,"1000",id) }
+    notFound { service(a).get(folderB,"1000",second) }
+    notFound { service(a).get(folderA,"1000",second) }
+    notFound { service(b).get(folderB,"1000",id) }
+    assertThatThrownBy { service(actor(tenantA,"REVIEWER")).get(folderA,"1000",id) }
+      .isInstanceOf(AccessDeniedException::class.java)
     assertThatThrownBy { service(a).decide(folderB,"1000",second,command) }.isInstanceOf(ResponseStatusException::class.java)
     assertThatThrownBy { service(actor(tenantA,"REVIEWER")).decide(folderA,"1000",id,command) }.isInstanceOf(AccessDeniedException::class.java)
+    assertThat(service(a).list(folderA,"1000")).containsExactly(applied)
+    assertThat(service(b).list(folderB,"1000")).containsExactly(rejected)
     assertThat(sends).isEqualTo(2)
+  }
+
+  @Test fun `unavailable simulator closes one bounded attempt and recovery requires a new mission`() {
+    val accountant = actor(tenantA)
+    val id = UUID.randomUUID()
+    simulatorResult = MappingInferenceResult.Unavailable
+    val failure = service(accountant).start(folderA,"1000",id)
+    val mission = failure.mission
+    assertThat(mission.status).isEqualTo(MissionStatus.UNAVAILABLE)
+    assertThat(failure.history.map { it.action }).containsExactly("STARTED", "READ_FREE_ACCOUNT_V1",
+      "READ_TARGET_CATALOG_V1", "SIMULATOR_RESERVED", "SIMULATOR_UNAVAILABLE")
+    assertThat(mission.reads).isEqualTo(2).isEqualTo(mission.maxReads)
+    assertThat(mission.attempts).isOne().isEqualTo(mission.maxAttempts)
+    assertThat(mission.externalSpentUsd).isZero().isEqualTo(mission.externalBudgetUsd)
+    assertThat(mission.deadline).isEqualTo(mission.startedAt.plusSeconds(900))
+    assertThat(mission.proposal).isNull()
+    assertThat(mission.receipt).isNull()
+    assertThat(evidence[id]).isEqualTo(SimulationEvidence.RECEIPT)
+    assertThat(sends).isOne()
+
+    simulatorResult = MappingInferenceResult.Suggestion("T1")
+    val replacement = service(accountant)
+    replacement.reconcile(true)
+    assertThat(replacement.start(folderA,"1000",id)).isEqualTo(failure)
+    assertThat(sends).isOne()
+    val recovered = replacement.start(folderA,"1000",UUID.randomUUID()).mission
+    assertThat(recovered.status).isEqualTo(MissionStatus.WAITING)
+    assertThat(recovered.trialId).isNotNull().isNotEqualTo(mission.trialId)
+    assertThat(replacement.get(folderA,"1000",id)).isEqualTo(failure)
+    assertThat(sends).isEqualTo(2)
+    assertThat(assignments).isEmpty()
   }
 
   @Test fun `startup during consumed invocation and duplicate launch leave live owner alone`() {
