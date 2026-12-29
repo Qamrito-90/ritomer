@@ -67,7 +67,9 @@ La PR 140 a livré l’espace de closing. Les 96 décisions UX ont été vérifi
 
 La PR 142 a livré M4-P2 sur `main`. Depuis la fiche du compte, le comptable applique la proposition d’une mission, corrige sa cible ou rejette. Il retrouve ensuite sa décision et l’affectation courante. Le parcours a été qualifié sur six comptes synthétiques avec le simulateur local. [Bilan de 052](specs/done/052-m4-mapping-assistant.md#bilan-de-m4-p2)
 
-Le 23 décembre 2026, la qualification Google de [M5.1](specs/done/053-shared-m4-decision.md) a été acceptée en non-production. Après remplacement de l’instance applicative et reconnexion, les deux comptables ont retrouvé leurs décisions et l’état des affectations dans leurs dossiers synthétiques respectifs. [M5 reste ouvert](docs/product/product-roadmap.md#m5--internal-alpha-hardening).
+Le 23 décembre 2026, la qualification Google de [M5.1](specs/done/053-shared-m4-decision.md) a été acceptée en non-production. Après remplacement de l’instance applicative et reconnexion, les deux comptables ont retrouvé leurs décisions et l’état des affectations dans leurs dossiers synthétiques respectifs.
+
+Le 29 décembre 2026, [M5.2](specs/done/054-internal-alpha-hardening.md) a achevé la qualification de [l’alpha interne](docs/product/product-roadmap.md#m5--internal-alpha-hardening) sur ces deux entreprises. Après restauration de V29, dix missions consécutives ont été vérifiées. Pendant la désactivation des missions, le comptable a poursuivi le travail manuellement. Une mission distincte a confirmé la reprise.
 
 ### IA, agent et MCP
 
