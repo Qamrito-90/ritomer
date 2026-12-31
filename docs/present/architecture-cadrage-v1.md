@@ -55,10 +55,13 @@ egress / PSA / DNS / CA partagée Cloud SQL avec JDBC verify-full ; les preuves
 réelles de cette route ont été acquises lors de la reprise TLS. B39 a vérifié les admissions Google et corrélé les requêtes de profil, de pièce et d’export de chaque tenant sur deux instances d’une même révision. La confidentialité est établie dans les fenêtres et destinations du contrat. Voir le
 [runbook M1.2](../../runbooks/m1-2-shared-nonproduction.md).
 
+## Lecture locale M6.1
+
+La capacité [UnmappedAccountsTool](../../backend/src/main/kotlin/ch/qamwaq/ritomer/mapping/access/UnmappedAccountsTool.kt) appartient à `mapping::access`. Elle réutilise le service de mapping et la résolution des droits. Le [serveur STDIO](../../runbooks/local-dev.md#055--serveur-mcp-local) et le SDK restent dans le classpath de test. Seul le lanceur synthétique installe l’identité locale et publie l’outil choisi. L’audit des appels est local et distinct des lectures HTTP. Le démarrage Spring, le registre de missions et les contrats REST restent inchangés.
+
 ## Trajectoire architecture approuvee, non livree
 
-- L’adaptation future du registre interne à MCP conserve la lecture seule par défaut. Toute mutation requiert une confirmation humaine puis une commande métier déterministe.
-- La preparation MCP commence par les ports, schemas et le registre interne en M2/M3. Le runtime `Model Context Protocol` est cible en M6, client-first ; un serveur Ritomer n'est envisage que pour un besoin de client externe reel et prouve.
+- La [trajectoire MCP](../product/product-roadmap.md#model-context-protocol) reporte le client intégré et le multi-fournisseur. Aucune mutation n’est exposée.
 - Cette trajectoire n'introduit dans M0 ni nouveau module runtime, ni microservice, ni GraphQL, ni RLS generalisee, ni nouveau deploiement.
 
 ## Ce qui est explicitement hors scope maintenant

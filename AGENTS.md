@@ -83,6 +83,8 @@ Couche canonique du present : `docs/present/README.md` puis les cadrages concern
 - Toute PR doit rester reviewable et limitée en périmètre.
 
 ## Definition of done
+Pour toute nouvelle capacité métier, préciser brièvement dans la spec ou la revue son utilité pour l’IA, la possibilité de réutiliser un outil et le besoin d’un appel interne. Justifier séparément toute exposition MCP, désactivée par défaut et autorisée outil par outil. Vérifier les droits, les validations, la minimisation, l’audit et la mise à jour des contrats et tests concernés. Une évolution purement visuelle ne demande aucun outil.
+
 Une mission est terminée seulement si :
 - le périmètre demandé est respecté
 - les tests nécessaires existent et passent

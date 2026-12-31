@@ -15,13 +15,13 @@ M2_STATUS=DONE_SYNTHETIC_SCOPE
 M3_STATUS=DONE_SYNTHETIC_SCOPE
 M4_STATUS=DONE_SYNTHETIC_SCOPE
 M5_STATUS=DONE_SYNTHETIC_SCOPE
-NEXT_MILESTONE=AUCUN
+NEXT_MILESTONE=M6.1
 CRITICAL_PATH=M0_TO_M5
 FIRST_AI_NATIVE_VERTICAL_SLICE=MAPPING_ASSISTANT_AGENT
 
-ACTIVE_SPEC=AUCUNE
-ACTIVE_SPEC_ID=AUCUN
-ACTIVE_SPEC_COUNT=0
+ACTIVE_SPEC=055-mcp-unmapped-accounts
+ACTIVE_SPEC_ID=055
+ACTIVE_SPEC_COUNT=1
 SPEC_046=DONE
 SPEC_047=DONE
 SPEC_048=DONE_LOCAL_SIMULATOR
@@ -93,7 +93,7 @@ Le 23 décembre 2026, la qualification fonctionnelle et opérationnelle de la [s
 
 ## Bilan de M5.2
 
-Le 29 décembre 2026, la [spec 054](../../specs/done/054-internal-alpha-hardening.md) a achevé la [qualification de M5](product-roadmap.md#m5--internal-alpha-hardening) sur deux entreprises synthétiques. La restauration V29, dix missions consécutives, l’isolation, l’expiration de session, le repli manuel et la reprise ont été vérifiés. Les trois parcours personnels sont comptés séparément. Aucun jalon suivant n’est engagé.
+Le 29 décembre 2026, la [spec 054](../../specs/done/054-internal-alpha-hardening.md) a achevé la [qualification de M5](product-roadmap.md#m5--internal-alpha-hardening) sur deux entreprises synthétiques. La restauration V29, dix missions consécutives, l’isolation, l’expiration de session, le repli manuel et la reprise ont été vérifiés. Les trois parcours personnels sont comptés séparément.
 
 ## Outcome M1.1 local accompli — fondation de session
 
@@ -140,20 +140,11 @@ HUMAN_CONFIRMATION_BEFORE_MUTATION=YES
 DIRECT_MODEL_DATABASE_ACCESS=NO
 ```
 
-048 et 049 utilisent le SDK Java officiel derrière le même port interne. Le lot local M3 a qualifié les deux outils de lecture du registre. Le runtime MCP reste prévu en M6.
+048 et 049 utilisent le SDK Java officiel derrière le même port interne. Le lot local M3 a qualifié les deux outils de lecture du registre. Leur périmètre reste inchangé.
 
 ### Model Context Protocol
 
-```text
-MCP_STRATEGIC_PRIORITY=CONFIRMED
-MCP_READINESS_FROM_M2_M3=YES
-INTERNAL_TOOL_REGISTRY_MCP_ADAPTABLE=YES
-MCP_RUNTIME_TARGET=M6
-MCP_CLIENT_FIRST=YES
-MCP_SERVER_ONLY_ON_PROVED_EXTERNAL_CLIENT_NEED=YES
-```
-
-MCP signifie `Model Context Protocol`. Le runtime cible M6 commence côté client read-only ; un serveur Ritomer exige un besoin client externe réel et une autorisation distincte.
+La [spec active 055](../../specs/active/055-mcp-unmapped-accounts.md) ouvre M6.1 après M5. Une capacité partagée répond à la question des comptes restant à affecter. Vérifier la concordance du service, de l’appel interne et du serveur STDIO avec Codex local sur les dossiers synthétiques. Le client intégré et le multi-fournisseur sont reportés selon la [roadmap](product-roadmap.md#model-context-protocol).
 
 ### Site public
 

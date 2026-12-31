@@ -30,7 +30,8 @@ Le `pack final` actuel reste un export audit-ready non statutaire soumis à revu
 | `QUALIFIED_NONPRODUCTION` | [047](../../specs/done/047-shared-oidc-session-v1.md) Done. La [PR #131](https://github.com/Qamrito-90/ritomer/pull/131) a livré la connexion Google et les sessions partagées sur Cloud Run et Cloud SQL. | B39 couvre deux tenants synthétiques en environnement interne. |
 | `LOCAL_OR_SYNTHETIC_ONLY` | M2 livré sur `main`. Après la qualification sur simulateur, le comptable a obtenu une suggestion réelle d’OpenAI Global pour le compte fictif 1000 et a gardé la décision d’affectation. [Bilan de M2](v1-plan.md#bilan-de-m2) | Un essai autorisé, désormais consommé. Accès réel désactivé par défaut. |
 | `LOCAL_OR_SYNTHETIC_ONLY` | La PR 140 a livré l’espace de closing. Les 96 décisions UX ont été vérifiées localement. [Bilan UX96](../../specs/done/051-closing-workspace.md#bilan-de-clôture) | Données synthétiques et M3 simulé. La validation professionnelle en fiduciaire reste ouverte. |
-| `DOCUMENTED_NOT_IMPLEMENTED` | Cible de production Cloud Run/Cloud SQL, passerelle et suivi des coûts IA généralisés, MCP client/serveur et préparation design-partner. | La documentation ne vaut ni runtime, ni autorisation, ni preuve d'exploitation. |
+| `LOCAL_OR_SYNTHETIC_ONLY` | [M6.1](../../specs/active/055-mcp-unmapped-accounts.md) partage une lecture du mapping avec Codex local via STDIO. | Dossiers synthétiques en mémoire, sans exposition réseau ni activation dans le SaaS. |
+| `DOCUMENTED_NOT_IMPLEMENTED` | Cible de production Cloud Run/Cloud SQL, passerelle et suivi des coûts IA généralisés, client MCP intégré et préparation design-partner. | La documentation ne vaut ni runtime, ni autorisation, ni preuve d'exploitation. |
 | `NOT_STARTED` | Site public, bêta externe, support et production opérable. | Aucun de ces sujets n'est livré ou engagé par M0. |
 
 M3 est terminé sur le dossier synthétique de M2. Les specs [050](../../specs/done/050-m3-agent-missions-v1.md) et [051](../../specs/done/051-closing-workspace.md) sont archivées. La PR 142 a livré M4-P2. La [spec 052 archivée](../../specs/done/052-m4-mapping-assistant.md#bilan-de-m4-p2) consigne les résultats et limites de la qualification synthétique.
@@ -44,7 +45,7 @@ M2=AI_RUNTIME_CORE
 M3=AGENTIC_KERNEL_V1
 M4=MAPPING_ASSISTANT_AGENT
 M5=INTERNAL_ALPHA_HARDENING
-M6=MCP_AND_MULTI_PROVIDER
+M6=BUSINESS_TOOLS_AND_MCP
 M7=PUBLIC_WEBSITE_AND_GTM_READINESS
 M8=EXTERNAL_BETA_AND_PRODUCTION_READINESS
 
@@ -52,7 +53,7 @@ CRITICAL_PATH=M0_TO_M5
 FIRST_AI_NATIVE_VERTICAL_SLICE=MAPPING_ASSISTANT_AGENT
 ```
 
-Le chemin critique produit s'arrête à l'alpha interne stable M5. M6 reste hors chemin critique et n'est déclenché que par un besoin d'interopérabilité ou de portabilité prouvé. M7 suit M5 après son gate produit ; M8 suit la readiness site et opérations.
+Après le chemin critique jusqu’à l’alpha M5, M6.1 devient prioritaire pour préparer une revue de mapping depuis Codex local. M7 et M8 gardent leurs critères de passage.
 
 ## 4. Milestones
 
@@ -121,14 +122,11 @@ Le chemin critique produit s'arrête à l'alpha interne stable M5. M6 reste hors
 - **Gate :** zéro fuite tenant, décisions honorées, caps et kill switch appliqués, monitoring, incident, rollback, backup/restore et mode dégradé testés.
 - **Estimation relative :** 4–6 semaines ; maximum 3 specs bornées.
 
-### M6 — MCP and Multi-provider
+### M6 — Catalogue d’outils métier et MCP
 
-- **Outcome :** Ritomer consomme une capacité externe ou qualifie un second provider seulement parce qu'un besoin concret le justifie.
-- **Démo de sortie :** client MCP read-only authentifié sur une ressource ou un outil approuvé, ou même eval exécutée sur un second provider ; aucun serveur Ritomer sans client externe identifié.
-- **Dépendances majeures :** abstraction provider M2, registre d'outils M3, au moins M4 et besoin documenté.
-- **Hors-scope :** marketplace, serveur public par défaut, outil externe mutating sans confirmation, sélection provider libre et swarm.
-- **Gate :** isolation, allowlist, auth, egress, revocation, timeout, audit et parity d'eval prouvés ; aucun fallback silencieux.
-- **Estimation relative :** 4–7 semaines ; maximum 3 specs séparées par besoin.
+**M6.1** permet au comptable de repérer les comptes à affecter sans exporter la balance. La première capacité réutilise la projection de mapping et les contrôles d’accès après M5.
+
+La [spec 055](../../specs/active/055-mcp-unmapped-accounts.md) borne la démonstration à une lecture locale sur données synthétiques. Codex doit découvrir uniquement l’outil autorisé et retrouver les trois états du mapping. Vérifier aussi la concordance entre MCP et l’appel direct après réimport. Les refus, l’isolation, la révocation, les délais et l’audit font partie de la qualification. Le gain de temps en fiduciaire reste à mesurer.
 
 ### M7 — Public Website and GTM Readiness
 
@@ -154,7 +152,7 @@ Travail préparatoire parallèle permis sans activation : évaluation IdP et thr
 
 ```text
 SAFE_PARALLEL_WORK=IDENTITY_AND_THREAT_MODEL; SYNTHETIC_DATASET_AND_EVALS; BRAND_AND_CONTENT_ARCHITECTURE; LEGAL_PRIVACY_REQUIREMENTS; OPS_RUNBOOK_DRAFTS
-DEFERRED_WORK=SECOND_ACTIVE_PROVIDER; TENANT_PROVIDER_CHOICE; MCP_SERVER; MULTI_AGENT_SWARM; UNIVERSAL_SEARCH; DEEP_MOBILE; BILLING; GRAPHQL; GENERALIZED_RLS; PYTHON_AI_SERVICE; FINAL_STATUTORY_OUTPUTS
+DEFERRED_WORK=SECOND_ACTIVE_PROVIDER; TENANT_PROVIDER_CHOICE; MCP_CLIENT; MCP_REMOTE_SERVER; MULTI_AGENT_SWARM; UNIVERSAL_SEARCH; DEEP_MOBILE; BILLING; GRAPHQL; GENERALIZED_RLS; PYTHON_AI_SERVICE; FINAL_STATUTORY_OUTPUTS
 ```
 
 ## 6. Décisions structurantes
@@ -188,26 +186,7 @@ Le modèle n'a aucune autorité métier et n'accède jamais directement aux repo
 
 ### Model Context Protocol
 
-MCP signifie `Model Context Protocol`. C'est un protocole host–client–server pour resources, prompts et tools ; ce n'est ni un modèle, ni un agent, ni un orchestrateur.
-
-```text
-MCP_STRATEGIC_PRIORITY=CONFIRMED
-MCP_READINESS_FROM_M2_M3=YES
-INTERNAL_TOOL_REGISTRY_MCP_ADAPTABLE=YES
-MCP_RUNTIME_TARGET=M6
-MCP_CLIENT_FIRST=YES
-MCP_SERVER_ONLY_ON_PROVED_EXTERNAL_CLIENT_NEED=YES
-```
-
-```text
-INTERNAL_TOOL_REGISTRY
-→ MCP_CAPABILITY_CATALOG
-→ MCP_CLIENT_READ_ONLY
-→ AUTHORIZED_EXTERNAL_RESOURCES_AND_TOOLS
-→ MCP_SERVER_ONLY_IF_A_REAL_EXTERNAL_CLIENT_NEED_EXISTS
-```
-
-`MCP_CAPABILITY_CATALOG` est un terme de gouvernance Ritomer, pas une primitive du protocole. M2/M3 préparent des ports, schémas et outils adaptables ; aucun runtime MCP n'arrive avant M6.
+Le catalogue interne porte les capacités métier. Le serveur MCP de Ritomer expose uniquement les lectures autorisées, avec Codex local comme premier client externe. L’IA interne appelle ces capacités directement. Le client MCP intégré à Ritomer et la prise en charge de plusieurs fournisseurs sont reportés.
 
 ### Site public
 

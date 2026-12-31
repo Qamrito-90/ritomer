@@ -362,6 +362,10 @@ dependencies {
   testImplementation("org.jetbrains.kotlin:kotlin-test-junit5")
   testImplementation("org.springframework.modulith:spring-modulith-starter-test")
   testImplementation("org.springframework.security:spring-security-test")
+  // Only the explicitly launched synthetic process speaks MCP. Keep the SDK out of bootJar.
+  testImplementation(platform("io.modelcontextprotocol.sdk:mcp-bom:2.2.1"))
+  testImplementation("io.modelcontextprotocol.sdk:mcp-core")
+  testImplementation("io.modelcontextprotocol.sdk:mcp-json-jackson2")
   testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
@@ -442,9 +446,22 @@ providers.environmentVariable(DB_RAIL_BUILD_ROOT_ENV).orNull
 mainSourceSet.resources.srcDir("../contracts/reference")
 
 tasks.processResources {
+  from("../contracts/ai/list-unmapped-accounts-v1.json") { into("ai") }
   from("../evals/mapping/m4-synthetic-cases-v1.json") { into("ai") }
   from("../contracts/ai/mapping-provider-output-v1.schema.json") { into("ai") }
   from("../prompts/mapping/mapping-suggestion-system-v1.md") { into("ai") }
+}
+
+// Java, not Gradle, owns stdin/stdout. The argfile also avoids Windows command length limits.
+tasks.register("prepareLocalMcp") {
+  dependsOn("testClasses")
+  val argsFile = layout.buildDirectory.file("local-mcp.args")
+  inputs.files(testSourceSet.runtimeClasspath)
+  outputs.file(argsFile)
+  doLast {
+    val classpath = testSourceSet.runtimeClasspath.asPath.replace('\\', '/')
+    argsFile.get().asFile.writeText("-cp\n\"${classpath}\"\nch.qamwaq.ritomer.mcp.LocalMcpServer\n")
+  }
 }
 
 // Inert M12 launch data. No JavaExec, SQL, runner credential or application initialization.
@@ -608,6 +625,8 @@ tasks.withType<Test>().configureEach {
 }
 
 tasks.named<Test>("test") {
+  dependsOn("prepareLocalMcp")
+  systemProperty("ritomer.localMcpArgs", layout.buildDirectory.file("local-mcp.args").get().asFile.absolutePath)
   // The nonproduction P1 witness tests must exercise Host with the flag set at JVM startup.
   systemProperty("jdk.httpclient.allowRestrictedHeaders", "host")
   // The browser fixture is run separately with its local identity provider and Chromium.
