@@ -19,7 +19,8 @@ Le parcours cible est : utilisateur authentifié → tenant et rôle → dossier
 | --- | --- |
 | `DELIVERED_AND_PROVED` | Noyau déterministe du closing, tenancy et RBAC applicatifs, import, mapping manuel, contrôles, previews, workpapers, documents, export, annexe minimale, audit append-only et mapping assisté no-provider. |
 | `LOCAL_OR_SYNTHETIC_ONLY` | Fondation de session M1.1 locale livrée : A/B/C et raccordement D ([PR #127](https://github.com/Qamrito-90/ritomer/pull/127), squash `3d1fad45cf930f446aba50d2e328958cfb1d812a`). Intégration PostgreSQL/navigateur sur données synthétiques prouvée le 03.10.2026 sur candidate-05 ; simulation offline `mapping-suggestion-v2`. Aucune session partagée. |
-| `DOCUMENTED_NOT_IMPLEMENTED` | Cible de production Cloud Run/Cloud SQL HA, passerelle IA générale, suivi des appels à l’échelle du produit et MCP. |
+| `LOCAL_OR_SYNTHETIC_ONLY` | [M6.1](specs/active/055-mcp-unmapped-accounts.md) donne à Codex local la liste des comptes à affecter dans un dossier synthétique. Le serveur MCP en lecture seule exige un lancement explicite. |
+| `DOCUMENTED_NOT_IMPLEMENTED` | Cible de production Cloud Run/Cloud SQL HA, passerelle IA générale, suivi des appels à l’échelle du produit et client MCP intégré. |
 | `QUALIFIED_NONPRODUCTION` | [047](specs/done/047-shared-oidc-session-v1.md) — socle OIDC/JDBC livré par la PR #130, complément intégré par la [PR #131](https://github.com/Qamrito-90/ritomer/pull/131). Le 26.11.2026, la campagne B39 a vérifié les trois connexions Google, le partage des sessions entre instances, la révocation, le logout et la continuité du second compte. Le repos et l’arrêt de Run et SQL sont vérifiés. [Résultats et limites](runbooks/m1-2-shared-nonproduction.md). |
 | `NOT_STARTED` | Site public, bêta externe et production opérable. |
 
@@ -36,7 +37,7 @@ M2=AI_RUNTIME_CORE
 M3=AGENTIC_KERNEL_V1
 M4=MAPPING_ASSISTANT_AGENT
 M5=INTERNAL_ALPHA_HARDENING
-M6=MCP_AND_MULTI_PROVIDER
+M6=BUSINESS_TOOLS_AND_MCP
 M7=PUBLIC_WEBSITE_AND_GTM_READINESS
 M8=EXTERNAL_BETA_AND_PRODUCTION_READINESS
 
@@ -44,7 +45,7 @@ CRITICAL_PATH=M0_TO_M5
 FIRST_AI_NATIVE_VERTICAL_SLICE=MAPPING_ASSISTANT_AGENT
 ```
 
-M6 reste hors chemin critique. Le site M7 vient après une alpha interne M5 stable et avant la bêta externe M8.
+Après l’alpha M5, la priorité est M6.1. Le site M7 reste soumis à ses critères de préparation avant la bêta externe M8.
 
 ## Décisions structurantes
 
@@ -81,15 +82,9 @@ MULTI_AGENT_SWARM_NOW=NO
 READ_ONLY_TOOLS_BY_DEFAULT=YES
 HUMAN_CONFIRMATION_BEFORE_MUTATION=YES
 DIRECT_MODEL_DATABASE_ACCESS=NO
-
-MCP_STRATEGIC_PRIORITY=CONFIRMED
-MCP_READINESS_FROM_M2_M3=YES
-MCP_RUNTIME_TARGET=M6
-MCP_CLIENT_FIRST=YES
-MCP_SERVER_ONLY_ON_PROVED_EXTERNAL_CLIENT_NEED=YES
 ```
 
-MCP signifie `Model Context Protocol`. M0 ne choisit aucune dépendance, n'active aucun provider et n'exécute aucun runtime IA ou MCP.
+Le [catalogue partagé et le serveur MCP local](docs/product/product-roadmap.md#model-context-protocol) réutilisent la projection du mapping. Le [guide de lancement](runbooks/local-dev.md#055--serveur-mcp-local) décrit le test isolé sans appel de modèle.
 
 ### Site public
 

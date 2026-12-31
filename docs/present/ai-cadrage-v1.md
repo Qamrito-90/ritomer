@@ -8,6 +8,8 @@ Il ne remplace ni la vision IA, ni le playbook IA, ni les contrats et garde-fous
 
 ## Ce qui est vrai maintenant
 
+Le [catalogue M6.1](../../specs/active/055-mcp-unmapped-accounts.md) propose une lecture déterministe, appelable directement en Kotlin. Codex local peut appeler la même capacité par MCP sur données synthétiques. Les libellés restent des données sans autorité. Un mapping complet ne certifie jamais le bouclement. Aucun modèle n’intervient dans cette lecture.
+
 Sur le dossier M4 synthétique, la mission prépare une proposition versionnée ou une abstention sur le simulateur M2. La décision humaine est liée à cette proposition et à sa preuve. La qualité d’un modèle réel sur le corpus reste à mesurer. [Spec 052](../../specs/done/052-m4-mapping-assistant.md)
 
 Le profil partagé de [M5.1](../../specs/done/053-shared-m4-decision.md) utilise le même corpus synthétique de six comptes. Le simulateur vérifie l’empreinte de la requête et répond localement, sans appel au fournisseur. Seul le comptable décide de l’affectation.
@@ -35,8 +37,6 @@ Le profil partagé de [M5.1](../../specs/done/053-shared-m4-decision.md) utilise
 ## Trajectoire IA approuvee, non livree
 
 - La [revue du SDK pour 048](../../policies/dependency-security-review-m2.md) portait sur le transport simulé. Au-delà de l’essai ponctuel de 049, toute nouvelle exécution réelle exige une autorisation distincte.
-- MCP signifie `Model Context Protocol`. Il n'est ni un modele, ni un agent, ni un orchestrateur. Sa sequence cible est `INTERNAL_TOOL_REGISTRY -> MCP_CAPABILITY_CATALOG -> MCP_CLIENT_READ_ONLY -> AUTHORIZED_EXTERNAL_RESOURCES_AND_TOOLS -> MCP_SERVER_ONLY_IF_A_REAL_EXTERNAL_CLIENT_NEED_EXISTS`.
-- La readiness MCP commence en M2/M3 par des ports, schemas et un registre adaptables. Aucun runtime MCP n'est active avant M6 ; M6 est client-first et un serveur exige un besoin externe reel et prouve.
 - Aucun provider, secret, SDK, appel reseau, agent runtime, runtime MCP ou multi-provider n'est active par M0.
 
 ## Ce qui est explicitement hors scope maintenant
@@ -51,7 +51,7 @@ Le profil partagé de [M5.1](../../specs/done/053-shared-m4-decision.md) utilise
 - service IA dedie obligatoire dans la V1 courante
 - redaction IA runtime d'une annexe
 - activation permanente d’un service IA externe ou nouvel envoi au fournisseur sur l’autorisation consommée de 049
-- runtime MCP, second fournisseur actif et orchestration multi-agentes
+- client MCP intégré, serveur distant, données réelles via MCP, second fournisseur actif et orchestration multi-agentes
 - decision automatique ou approbation par IA d'un acte comptable, reglementaire ou financier
 
 ## Decisions non negociables du present

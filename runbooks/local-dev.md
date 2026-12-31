@@ -1,5 +1,39 @@
 # Runbook local-dev
 
+## 055 — Serveur MCP local
+
+La [spec 055](../specs/active/055-mcp-unmapped-accounts.md) utilise Java 21 et les dépôts synthétiques en mémoire de Ritomer. Aucune configuration Spring, base de données, session de navigateur ou clé de modèle n’est requise. Le serveur et le SDK sont absents du `bootJar`.
+
+Depuis `backend`, préparer le lancement et vérifier les appels réels du client Java.
+
+```powershell
+.\gradlew.bat prepareLocalMcp test --tests "*LocalMcpServerTest" --tests "*UnmappedAccountsToolTest" --no-daemon
+```
+
+Pour un client STDIO, lancer directement Java. Gradle écrit le classpath local dans `build/local-mcp.args`. Régénérer ce fichier après changement du code ou des dépendances. Avec [Codex](https://developers.openai.com/codex/mcp/), utiliser un profil de test isolé et adapter le chemin absolu du dépôt.
+
+```toml
+[mcp_servers.ritomer]
+command = 'java'
+args = ['@C:\dev\ritomer\backend\build\local-mcp.args', '--enable', 'list_unmapped_accounts']
+startup_timeout_sec = 20
+tool_timeout_sec = 10
+```
+
+Sans autorisation explicite du nom exact, le processus termine avec `MCP_DISABLED`. Le [SDK Java 2.2.1](https://github.com/modelcontextprotocol/java-sdk/releases/tag/v2.2.1) utilise `mcp-core` et [Jackson 2](https://java.sdk.modelcontextprotocol.io/latest/quickstart/) dans le classpath de test. Le serveur utilise la famille avec [initialisation](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning). Les révisions vérifiées sont `2025-06-18` avec Codex et `2025-11-25` avec Java. Seuls les messages MCP passent sur la sortie standard.
+
+Dans un fil éphémère du [serveur d’application Codex](https://developers.openai.com/codex/app-server/), utiliser `mcpServerStatus/list` puis `mcpServer/tool/call` avec le même `threadId`, le serveur `ritomer`, l’outil `list_unmapped_accounts` et les arguments ci-dessous. Ces méthodes ne demandent aucun tour de modèle.
+
+```json
+{"closingFolderId":"00000000-0000-4000-8000-000000000001"}
+```
+
+Le dossier 1 renvoie 1098 et 1099 sur la version 1. Remplacer le dernier chiffre par 2 pour le mapping complet, 3 pour l’absence de balance, 4 pour une autre entreprise et 5 pour un dossier de la même entreprise hors périmètre. Les deux derniers donnent le même refus.
+
+Le processus authentifie une identité locale de revue sur les seules données de test. Il relit les droits à chaque lecture, refuse une session révoquée et expire l’accès après cinq minutes. Le budget est de 60 appels par session. La projection dispose de deux secondes. Au-delà de 100 comptes ou de 32 Kio de résultat JSON, la lecture échoue sans troncature. Les appels à la capacité produisent sur la sortie d’erreur une trace locale limitée à l’événement, l’acteur, l’entreprise, l’outil, l’heure, l’issue et, en cas de succès, le dossier et la version. Aucun journal durable n’est créé par le serveur.
+
+Fermer l’entrée standard pour arrêter le serveur et libérer les données. Supprimer uniquement le profil temporaire créé pour cet essai. Ne jamais utiliser ce lanceur pour des données réelles ni réutiliser les preuves antérieures des tests PostgreSQL avec ce classpath modifié.
+
 ## 050 — Qualification locale sur PostgreSQL et dans le navigateur
 
 **Lot livré sur `main` par la [PR #138](https://github.com/Qamrito-90/ritomer/pull/138) et qualifié sur dossier synthétique.** Le lot utilise une instance PostgreSQL 17 jetable sur IPv4 `127.0.0.1:15450`, base et rôle applicatif `ritomer_m3_050`. Le profil Spring exclusif est `local`. Le même Flyway et la même DataSource appliquent V1–V11 puis V12 au même historique. Le backend écoute sur 8080, Vite sur 5173, le simulateur M2 sur 18048. Au démarrage local ordinaire la fonctionnalité est désactivée et le schéma reste V11.
