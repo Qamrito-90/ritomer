@@ -1,0 +1,49 @@
+{
+  "name": "get_balance_preparation",
+  "description": "Résume la dernière balance du dossier autorisé. Sans import, la version et le mapping sont nuls. La prochaine étape indique un besoin du dossier, jamais un droit d’écriture. Elle est nulle pour une archive ou un mapping complet. Aucun verdict sur la clôture.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "closingFolderId": {
+        "type": "string",
+        "format": "uuid",
+        "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+      }
+    },
+    "required": ["closingFolderId"],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "closingFolderStatus": { "type": "string", "enum": ["DRAFT", "ARCHIVED"] },
+      "latestImportVersion": { "type": ["integer", "null"], "minimum": 1 },
+      "mapping": {
+        "type": ["object", "null"],
+        "properties": {
+          "total": { "type": "integer", "minimum": 1 },
+          "unmapped": { "type": "integer", "minimum": 0 }
+        },
+        "required": ["total", "unmapped"],
+        "additionalProperties": false
+      },
+      "nextAction": { "enum": ["IMPORT_BALANCE", "COMPLETE_MANUAL_MAPPING", null] }
+    },
+    "required": ["closingFolderStatus", "latestImportVersion", "mapping", "nextAction"],
+    "additionalProperties": false,
+    "oneOf": [
+      { "properties": { "latestImportVersion": { "type": "null" }, "mapping": { "type": "null" } } },
+      { "properties": { "latestImportVersion": { "type": "integer" }, "mapping": { "type": "object" } } }
+    ],
+    "if": { "properties": { "closingFolderStatus": { "const": "ARCHIVED" } } },
+    "then": { "properties": { "nextAction": { "type": "null" } } },
+    "else": {
+      "oneOf": [
+        { "properties": { "mapping": { "type": "null" }, "nextAction": { "const": "IMPORT_BALANCE" } } },
+        { "properties": { "mapping": { "type": "object", "properties": { "unmapped": { "minimum": 1 } } }, "nextAction": { "const": "COMPLETE_MANUAL_MAPPING" } } },
+        { "properties": { "mapping": { "type": "object", "properties": { "unmapped": { "const": 0 } } }, "nextAction": { "type": "null" } } }
+      ]
+    }
+  },
+  "annotations": { "readOnlyHint": true, "destructiveHint": false, "openWorldHint": false }
+}

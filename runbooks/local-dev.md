@@ -2,7 +2,7 @@
 
 ## 055 — Serveur MCP local
 
-La [spec 055](../specs/active/055-mcp-unmapped-accounts.md) utilise Java 21 et les dépôts synthétiques en mémoire de Ritomer. Aucune configuration Spring, base de données, session de navigateur ou clé de modèle n’est requise. Le serveur et le SDK sont absents du `bootJar`.
+La [spec 055](../specs/done/055-mcp-unmapped-accounts.md) utilise Java 21 et les dépôts synthétiques en mémoire de Ritomer. Aucune configuration Spring, base de données, session de navigateur ou clé de modèle n’est requise. Le serveur et le SDK sont absents du `bootJar`.
 
 Depuis `backend`, préparer le lancement et vérifier les appels réels du client Java.
 
@@ -30,9 +30,21 @@ Dans un fil éphémère du [serveur d’application Codex](https://developers.op
 
 Le dossier 1 renvoie 1098 et 1099 sur la version 1. Remplacer le dernier chiffre par 2 pour le mapping complet, 3 pour l’absence de balance, 4 pour une autre entreprise et 5 pour un dossier de la même entreprise hors périmètre. Les deux derniers donnent le même refus.
 
-Le processus authentifie une identité locale de revue sur les seules données de test. Il relit les droits à chaque lecture, refuse une session révoquée et expire l’accès après cinq minutes. Le budget est de 60 appels par session. La projection dispose de deux secondes. Au-delà de 100 comptes ou de 32 Kio de résultat JSON, la lecture échoue sans troncature. Les appels à la capacité produisent sur la sortie d’erreur une trace locale limitée à l’événement, l’acteur, l’entreprise, l’outil, l’heure, l’issue et, en cas de succès, le dossier et la version. Aucun journal durable n’est créé par le serveur.
+Le processus authentifie une identité locale de revue sur les seules données de test. Il relit les droits à chaque lecture, refuse une session révoquée et expire l’accès après cinq minutes. Le budget est de 60 appels par session. La projection dispose de deux secondes. La liste détaillée échoue sans troncature au-delà de 100 comptes ou de 32 Kio de résultat JSON. Les appels à la capacité produisent sur la sortie d’erreur une trace locale limitée à l’événement, l’acteur, l’entreprise, l’outil, l’heure, l’issue et, en cas de succès, le dossier et la version. Aucun journal durable n’est créé par le serveur.
 
 Fermer l’entrée standard pour arrêter le serveur et libérer les données. Supprimer uniquement le profil temporaire créé pour cet essai. Ne jamais utiliser ce lanceur pour des données réelles ni réutiliser les preuves antérieures des tests PostgreSQL avec ce classpath modifié.
+
+## 056 — Synthèse de préparation
+
+Pour la [spec 056](../specs/active/056-mcp-balance-preparation.md), reprendre le lancement isolé de 055 en remplaçant `list_unmapped_accounts` par `get_balance_preparation` dans le profil et dans l’appel. Relancer le processus pour changer d’outil. Une sélection multiple est refusée. Les mêmes limites de session, de projection et d’audit s’appliquent.
+
+Avec le dossier 1, vérifier que le texte JSON et le résultat structuré concordent.
+
+```json
+{"closingFolderStatus":"DRAFT","latestImportVersion":1,"mapping":{"total":3,"unmapped":2},"nextAction":"COMPLETE_MANUAL_MAPPING"}
+```
+
+Le dossier 2 a deux comptes, aucun à affecter et aucune prochaine étape. Pour le dossier 3, la version et le mapping valent `null` et l’étape est `IMPORT_BALANCE`. Les dossiers 4 et 5 restent indisponibles. La synthèse ne publie aucun détail de compte. Sur un dossier archivé, `nextAction` vaut toujours `null`. Une étape ne confère aucun droit d’écriture.
 
 ## 050 — Qualification locale sur PostgreSQL et dans le navigateur
 

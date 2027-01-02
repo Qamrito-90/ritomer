@@ -15,12 +15,13 @@ M2_STATUS=DONE_SYNTHETIC_SCOPE
 M3_STATUS=DONE_SYNTHETIC_SCOPE
 M4_STATUS=DONE_SYNTHETIC_SCOPE
 M5_STATUS=DONE_SYNTHETIC_SCOPE
-NEXT_MILESTONE=M6.1
+M6_1_STATUS=DONE_SYNTHETIC_SCOPE
+NEXT_MILESTONE=M6.2
 CRITICAL_PATH=M0_TO_M5
 FIRST_AI_NATIVE_VERTICAL_SLICE=MAPPING_ASSISTANT_AGENT
 
-ACTIVE_SPEC=055-mcp-unmapped-accounts
-ACTIVE_SPEC_ID=055
+ACTIVE_SPEC=056-mcp-balance-preparation
+ACTIVE_SPEC_ID=056
 ACTIVE_SPEC_COUNT=1
 SPEC_046=DONE
 SPEC_047=DONE
@@ -31,6 +32,7 @@ SPEC_051=DONE
 SPEC_052=DONE
 SPEC_053=DONE
 SPEC_054=DONE
+SPEC_055=DONE
 M1_1A_SCOPE=BACKEND_AUTH_TENANT_FOUNDATION_WITH_CORRECTIVE_M8
 M1_1A_IMPLEMENTED=YES
 M1_1_FINAL_OUTCOME_DELIVERED=YES
@@ -144,7 +146,9 @@ DIRECT_MODEL_DATABASE_ACCESS=NO
 
 ### Model Context Protocol
 
-La [spec active 055](../../specs/active/055-mcp-unmapped-accounts.md) ouvre M6.1 après M5. Une capacité partagée répond à la question des comptes restant à affecter. Vérifier la concordance du service, de l’appel interne et du serveur STDIO avec Codex local sur les dossiers synthétiques. Le client intégré et le multi-fournisseur sont reportés selon la [roadmap](product-roadmap.md#model-context-protocol).
+La [spec 055](../../specs/done/055-mcp-unmapped-accounts.md) est terminée. La [PR nº 146](https://github.com/Qamrito-90/ritomer/pull/146) a livré M6.1 le 31 décembre 2026. Sur les dossiers synthétiques, le service de mapping, l’appel Kotlin et le serveur STDIO concordent sur les comptes à affecter. Le client intégré et le multi-fournisseur sont reportés selon la [roadmap](product-roadmap.md#model-context-protocol).
+
+La [spec 056](../../specs/active/056-mcp-balance-preparation.md) est active pour M6.2. Elle ajoute la synthèse de préparation de la balance à partir de Controls, en Kotlin et par MCP local synthétique.
 
 ### Site public
 

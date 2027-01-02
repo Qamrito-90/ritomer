@@ -55,9 +55,11 @@ egress / PSA / DNS / CA partagée Cloud SQL avec JDBC verify-full ; les preuves
 réelles de cette route ont été acquises lors de la reprise TLS. B39 a vérifié les admissions Google et corrélé les requêtes de profil, de pièce et d’export de chaque tenant sur deux instances d’une même révision. La confidentialité est établie dans les fenêtres et destinations du contrat. Voir le
 [runbook M1.2](../../runbooks/m1-2-shared-nonproduction.md).
 
-## Lecture locale M6.1
+## Lectures locales M6
 
-La capacité [UnmappedAccountsTool](../../backend/src/main/kotlin/ch/qamwaq/ritomer/mapping/access/UnmappedAccountsTool.kt) appartient à `mapping::access`. Elle réutilise le service de mapping et la résolution des droits. Le [serveur STDIO](../../runbooks/local-dev.md#055--serveur-mcp-local) et le SDK restent dans le classpath de test. Seul le lanceur synthétique installe l’identité locale et publie l’outil choisi. L’audit des appels est local et distinct des lectures HTTP. Le démarrage Spring, le registre de missions et les contrats REST restent inchangés.
+La capacité [UnmappedAccountsTool](../../backend/src/main/kotlin/ch/qamwaq/ritomer/mapping/access/UnmappedAccountsTool.kt) appartient à `mapping::access`. Elle réutilise le service de mapping. [BalancePreparationTool](../../backend/src/main/kotlin/ch/qamwaq/ritomer/controls/access/BalancePreparationTool.kt) appartient à `controls::access` et lit une fois `ControlsService.getControls`. Chaque module conserve son contrat, sa projection, ses contrôles de cohérence et ses limites de contenu. [AuthorizedFolderRead](../../backend/src/main/kotlin/ch/qamwaq/ritomer/identity/access/AuthorizedFolderRead.kt) dans `identity::access` partage la vérification de session et du périmètre, le quota, le délai de projection et l’audit. Les services métier contrôlent les rôles et l’entreprise.
+
+Le [serveur STDIO](../../runbooks/local-dev.md#055--serveur-mcp-local) et le SDK restent dans le classpath de test. Seul le lanceur synthétique installe l’identité locale et publie l’outil choisi. L’audit des appels est local et distinct des lectures HTTP. Le démarrage Spring, le registre de missions et les contrats REST restent inchangés.
 
 ## Trajectoire architecture approuvee, non livree
 

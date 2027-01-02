@@ -447,6 +447,7 @@ mainSourceSet.resources.srcDir("../contracts/reference")
 
 tasks.processResources {
   from("../contracts/ai/list-unmapped-accounts-v1.json") { into("ai") }
+  from("../contracts/ai/get-balance-preparation-v1.json") { into("ai") }
   from("../evals/mapping/m4-synthetic-cases-v1.json") { into("ai") }
   from("../contracts/ai/mapping-provider-output-v1.schema.json") { into("ai") }
   from("../prompts/mapping/mapping-suggestion-system-v1.md") { into("ai") }

@@ -8,7 +8,9 @@ Il ne remplace ni la vision IA, ni le playbook IA, ni les contrats et garde-fous
 
 ## Ce qui est vrai maintenant
 
-Le [catalogue M6.1](../../specs/active/055-mcp-unmapped-accounts.md) propose une lecture déterministe, appelable directement en Kotlin. Codex local peut appeler la même capacité par MCP sur données synthétiques. Les libellés restent des données sans autorité. Un mapping complet ne certifie jamais le bouclement. Aucun modèle n’intervient dans cette lecture.
+Le [catalogue M6.1](../../specs/done/055-mcp-unmapped-accounts.md) propose une lecture déterministe, appelable directement en Kotlin. Codex local peut appeler la même capacité par MCP sur données synthétiques. Les libellés restent des données sans autorité. Un mapping complet ne certifie jamais le bouclement. Aucun modèle n’intervient dans cette lecture.
+
+Pour [M6.2](../../specs/active/056-mcp-balance-preparation.md), `get_balance_preparation` restitue le statut du dossier, la version courante, les compteurs total et non affecté et la prochaine étape indiquée par Controls. Sans import, version et mapping valent `null`. Un dossier archivé ne suggère aucune action. L’étape ne vaut jamais autorisation. La lecture exclut les données financières détaillées.
 
 Sur le dossier M4 synthétique, la mission prépare une proposition versionnée ou une abstention sur le simulateur M2. La décision humaine est liée à cette proposition et à sa preuve. La qualité d’un modèle réel sur le corpus reste à mesurer. [Spec 052](../../specs/done/052-m4-mapping-assistant.md)
 

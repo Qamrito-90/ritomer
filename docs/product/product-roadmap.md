@@ -30,7 +30,7 @@ Le `pack final` actuel reste un export audit-ready non statutaire soumis à revu
 | `QUALIFIED_NONPRODUCTION` | [047](../../specs/done/047-shared-oidc-session-v1.md) Done. La [PR #131](https://github.com/Qamrito-90/ritomer/pull/131) a livré la connexion Google et les sessions partagées sur Cloud Run et Cloud SQL. | B39 couvre deux tenants synthétiques en environnement interne. |
 | `LOCAL_OR_SYNTHETIC_ONLY` | M2 livré sur `main`. Après la qualification sur simulateur, le comptable a obtenu une suggestion réelle d’OpenAI Global pour le compte fictif 1000 et a gardé la décision d’affectation. [Bilan de M2](v1-plan.md#bilan-de-m2) | Un essai autorisé, désormais consommé. Accès réel désactivé par défaut. |
 | `LOCAL_OR_SYNTHETIC_ONLY` | La PR 140 a livré l’espace de closing. Les 96 décisions UX ont été vérifiées localement. [Bilan UX96](../../specs/done/051-closing-workspace.md#bilan-de-clôture) | Données synthétiques et M3 simulé. La validation professionnelle en fiduciaire reste ouverte. |
-| `LOCAL_OR_SYNTHETIC_ONLY` | [M6.1](../../specs/active/055-mcp-unmapped-accounts.md) partage une lecture du mapping avec Codex local via STDIO. | Dossiers synthétiques en mémoire, sans exposition réseau ni activation dans le SaaS. |
+| `LOCAL_OR_SYNTHETIC_ONLY` | [M6.1](../../specs/done/055-mcp-unmapped-accounts.md) partage une lecture du mapping avec Codex local via STDIO. | Dossiers synthétiques en mémoire, sans exposition réseau ni activation dans le SaaS. |
 | `DOCUMENTED_NOT_IMPLEMENTED` | Cible de production Cloud Run/Cloud SQL, passerelle et suivi des coûts IA généralisés, client MCP intégré et préparation design-partner. | La documentation ne vaut ni runtime, ni autorisation, ni preuve d'exploitation. |
 | `NOT_STARTED` | Site public, bêta externe, support et production opérable. | Aucun de ces sujets n'est livré ou engagé par M0. |
 
@@ -53,7 +53,7 @@ CRITICAL_PATH=M0_TO_M5
 FIRST_AI_NATIVE_VERTICAL_SLICE=MAPPING_ASSISTANT_AGENT
 ```
 
-Après le chemin critique jusqu’à l’alpha M5, M6.1 devient prioritaire pour préparer une revue de mapping depuis Codex local. M7 et M8 gardent leurs critères de passage.
+Après l’alpha M5, M6.1 a livré la première lecture du catalogue métier depuis Codex local. M7 et M8 gardent leurs critères de passage.
 
 ## 4. Milestones
 
@@ -126,7 +126,7 @@ Après le chemin critique jusqu’à l’alpha M5, M6.1 devient prioritaire pour
 
 **M6.1** permet au comptable de repérer les comptes à affecter sans exporter la balance. La première capacité réutilise la projection de mapping et les contrôles d’accès après M5.
 
-La [spec 055](../../specs/active/055-mcp-unmapped-accounts.md) borne la démonstration à une lecture locale sur données synthétiques. Codex doit découvrir uniquement l’outil autorisé et retrouver les trois états du mapping. Vérifier aussi la concordance entre MCP et l’appel direct après réimport. Les refus, l’isolation, la révocation, les délais et l’audit font partie de la qualification. Le gain de temps en fiduciaire reste à mesurer.
+La [spec 055](../../specs/done/055-mcp-unmapped-accounts.md) est terminée sur données synthétiques locales. Codex a découvert le seul outil autorisé et retrouvé les trois états du mapping. La qualification a aussi couvert le réimport, les refus, l’isolation, la révocation, les délais et l’audit éphémère. Le gain de temps en fiduciaire reste à mesurer.
 
 ### M7 — Public Website and GTM Readiness
 

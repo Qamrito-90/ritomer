@@ -3,6 +3,8 @@ package ch.qamwaq.ritomer.mcp
 import ch.qamwaq.ritomer.IdentityTestConfiguration
 import ch.qamwaq.ritomer.closing.domain.ClosingFolder
 import ch.qamwaq.ritomer.closing.domain.ClosingFolderStatus
+import ch.qamwaq.ritomer.controls.access.ControlsToolCatalog
+import ch.qamwaq.ritomer.controls.application.ControlsService
 import ch.qamwaq.ritomer.identity.access.CurrentTenantAccessResolver
 import ch.qamwaq.ritomer.identity.application.ActorResolutionSupport
 import ch.qamwaq.ritomer.identity.application.LOCAL_SESSION_ACCOUNTANT_ACTOR_ID
@@ -48,10 +50,10 @@ internal class SyntheticMappingSession(private val clock: Clock = Clock.systemUT
   private val catalog = ClasspathManualMappingTargetCatalog()
   private val correlation = AuditCorrelationContextProvider { AuditCorrelationContext(UUID.randomUUID().toString()) }
   private val imports = BalanceImportService(folderAccess, balances, BalanceImportCsvParser(), audit, correlation)
-  val mapping = ManualMappingService(
-    folderAccess, DerivedManualMappingAccess(RepositoryBalanceImportAccess(balances), mappings, catalog),
-    mappings, catalog, audit, correlation
-  )
+  private val projection = DerivedManualMappingAccess(RepositoryBalanceImportAccess(balances), mappings, catalog)
+  val mapping = ManualMappingService(folderAccess, projection, mappings, catalog, audit, correlation)
+  val controls = ControlsService(folderAccess, projection)
+  private val allowed = setOf(PARTIAL, COMPLETE, EMPTY)
 
   private val tenant = object : TenantContextProvider {
     override fun currentTenantContext() = TenantContext(TenantHeaderStatus.VALID, TENANT)
@@ -103,7 +105,10 @@ internal class SyntheticMappingSession(private val clock: Clock = Clock.systemUT
   }
 
   fun tool(trail: AuditTrail = audit) =
-    MappingToolCatalog(mapping, reviewer, trail).unmappedAccounts(setOf(PARTIAL, COMPLETE, EMPTY))
+    MappingToolCatalog(mapping, reviewer, trail).unmappedAccounts(allowed)
+
+  fun preparation(trail: AuditTrail = audit) =
+    ControlsToolCatalog(controls, reviewer, trail).balancePreparation(allowed)
 
   companion object {
     val TENANT = UUID(1, 1)
