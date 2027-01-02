@@ -1,19 +1,15 @@
 package ch.qamwaq.ritomer.mapping.access
 
-import ch.qamwaq.ritomer.identity.access.TenantAccessContext
+import ch.qamwaq.ritomer.identity.access.AuthorizedFolderRead
+import ch.qamwaq.ritomer.identity.access.AuthorizedFolderRead.Refusal as Denied
+import ch.qamwaq.ritomer.identity.access.AuthorizedFolderRead.Success
 import ch.qamwaq.ritomer.identity.access.TenantAccessResolver
 import ch.qamwaq.ritomer.mapping.application.ManualMappingProjection
 import ch.qamwaq.ritomer.mapping.application.ManualMappingService
-import ch.qamwaq.ritomer.shared.application.AppendAuditEventCommand
-import ch.qamwaq.ritomer.shared.application.AuditCorrelationContext
 import ch.qamwaq.ritomer.shared.application.AuditTrail
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
-import java.time.Instant
 import java.util.UUID
-import java.util.concurrent.FutureTask
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.TimeoutException
 import org.springframework.core.io.ClassPathResource
 import org.springframework.stereotype.Service
 
@@ -30,12 +26,11 @@ class MappingToolCatalog(
 /** One instance per authenticated host session. No transport or model supplies authority. */
 class UnmappedAccountsTool internal constructor(
   private val mapping: ManualMappingService,
-  private val resolver: TenantAccessResolver,
+  resolver: TenantAccessResolver,
   allowedFolders: Set<UUID>,
-  private val audit: AuditTrail
+  audit: AuditTrail
 ) {
-  private val binding = resolver.resolveRequiredTenantAccess()
-  private val folders = allowedFolders.toSet()
+  private val session = AuthorizedFolderRead(resolver, allowedFolders, audit, name)
 
   sealed interface Result
   enum class Refusal : Result {
@@ -51,75 +46,21 @@ class UnmappedAccountsTool internal constructor(
     val accounts: List<Account>
   ) : Result
 
-  private var remaining = 60
-  private var revoked = false
-
-  @Synchronized
   fun call(arguments: Map<String, *>?): Result {
-    val id = (arguments?.get("closingFolderId") as? String)
+    val folder = (arguments?.get("closingFolderId") as? String)
       ?.takeIf { arguments.size == 1 && idPattern.matches(it) }?.let(UUID::fromString)
-    val outcome = if (remaining == 0) Refusal.LIMITE_ATTEINTE else {
-      remaining--
-      read(id)
-    }
-    val success = outcome as? Report
-    val event = AppendAuditEventCommand(
-      tenantId = binding.tenantId, actorUserId = binding.actorUserId, actorSubject = null,
-      correlation = AuditCorrelationContext(UUID.randomUUID().toString()),
-      action = "TOOL_READ", resourceType = "BUSINESS_TOOL", resourceId = name,
-      metadata = mapOf(
-        "at" to Instant.now().toString(),
-        "outcome" to (success?.status ?: (outcome as Refusal).name),
-        "folder" to success?.let { id.toString() },
-        "version" to success?.latestImportVersion
-      )
-    )
-    return try {
-      audit.append(event)
-      outcome
-    } catch (_: Exception) {
-      Refusal.SERVICE_INDISPONIBLE
-    }
-  }
-
-  private fun read(id: UUID?): Result {
-    val access = freshAccess() ?: return Refusal.DOSSIER_INDISPONIBLE
-    if (id == null) return Refusal.PARAMETRES_INVALIDES
-    if (id !in folders) return Refusal.DOSSIER_INDISPONIBLE
-    val read = FutureTask {
+    val result = session.call(folder) { access, id ->
       val projection = mapping.getProjection(access, id)
-      if (projection.closingFolderId == id) project(projection) else Refusal.RESULTAT_INCOHERENT
+      if (projection.closingFolderId == id) project(projection) else Denied.RESULTAT_INCOHERENT
     }
-    Thread.startVirtualThread(read)
-    val result = try {
-      read.get(2, TimeUnit.SECONDS)
-    } catch (_: TimeoutException) {
-      revoked = true
-      read.cancel(true)
-      return Refusal.DELAI_DEPASSE
-    } catch (_: InterruptedException) {
-      revoked = true
-      read.cancel(true)
-      Thread.currentThread().interrupt()
-      return Refusal.SERVICE_INDISPONIBLE
-    } catch (_: Exception) {
-      return Refusal.DOSSIER_INDISPONIBLE
+    // Preserve the public M6.1 Kotlin result types as well as the wire contract.
+    return when (result) {
+      is Success -> result.report
+      is Denied -> Refusal.valueOf(result.name)
     }
-    return if (freshAccess() != null) result else Refusal.DOSSIER_INDISPONIBLE
   }
 
-  private fun freshAccess(): TenantAccessContext? {
-    if (revoked) return null
-    val current = try {
-      resolver.resolveRequiredTenantAccess()
-    } catch (_: Exception) {
-      null
-    }
-    if (current != binding) revoked = true
-    return current.takeUnless { revoked }
-  }
-
-  private fun project(p: ManualMappingProjection): Result {
+  private fun project(p: ManualMappingProjection): AuthorizedFolderRead.Outcome<Report> {
     val version = p.latestImportVersion
     val mapped = p.mappings.mapTo(hashSetOf()) { it.accountCode }
     val codes = p.lines.mapTo(hashSetOf()) { it.accountCode }
@@ -127,17 +68,19 @@ class UnmappedAccountsTool internal constructor(
       mapped.size != p.mappings.size || !codes.containsAll(mapped) ||
       p.summary.total != codes.size || p.summary.mapped != mapped.size ||
       p.summary.unmapped != codes.size - mapped.size
-    ) return Refusal.RESULTAT_INCOHERENT
+    ) return Denied.RESULTAT_INCOHERENT
 
     if (version == null) {
-      return if (codes.isEmpty()) Report("NO_IMPORT", null, null, emptyList()) else Refusal.RESULTAT_INCOHERENT
+      return if (codes.isEmpty()) success(Report("NO_IMPORT", null, null, emptyList())) else Denied.RESULTAT_INCOHERENT
     }
-    if (version < 1 || codes.isEmpty()) return Refusal.RESULTAT_INCOHERENT
-    if (p.summary.unmapped > maxItems) return Refusal.RESULTAT_TROP_VOLUMINEUX
+    if (version < 1 || codes.isEmpty()) return Denied.RESULTAT_INCOHERENT
+    if (p.summary.unmapped > maxItems) return Denied.RESULTAT_TROP_VOLUMINEUX
     val pending = p.lines.filterNot { it.accountCode in mapped }.map { Account(it.accountCode, it.accountLabel) }
     val report = Report(if (pending.isEmpty()) "COMPLETE" else "PENDING", version, pending.size, pending)
-    return if (json.writeValueAsBytes(report).size <= 32_768) report else Refusal.RESULTAT_TROP_VOLUMINEUX
+    return if (json.writeValueAsBytes(report).size <= 32_768) success(report) else Denied.RESULTAT_TROP_VOLUMINEUX
   }
+
+  private fun success(report: Report) = Success(report, report.latestImportVersion, report.status)
 
   companion object {
     private val json = ObjectMapper()

@@ -1,6 +1,8 @@
 # 055 — Préparer la revue des comptes sans affectation
 
-**M6.1 · Active · Périmètre local synthétique · Risque C**
+**M6.1 · Terminée · Périmètre local synthétique · Risque C**
+
+La [PR nº 146](https://github.com/Qamrito-90/ritomer/pull/146) a livré cette capacité le 31 décembre 2026 sur [main](https://github.com/Qamrito-90/ritomer/commit/c67a9181370f168b288e33703c5581c14cc80cf7). Les trois états et les refus ont été observés avec Codex local. Le client Java a aussi vérifié le réimport sur une même connexion. Les contrôles backend et frontend ont réussi sur le commit final, avec 898 tests backend. La qualification se limite aux données synthétiques et à un audit éphémère.
 
 Le comptable veut savoir quels comptes restent à affecter dans son dossier. La réponse porte uniquement sur la dernière balance. Elle ne conclut jamais sur la conformité des affectations ou la clôture.
 
